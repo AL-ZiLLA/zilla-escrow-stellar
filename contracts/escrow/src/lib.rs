@@ -16,13 +16,8 @@ fn extend_instance_ttl(env: &Env) {
     env.storage().instance().extend_ttl(50_000, 100_000);
 }
 
-fn extend_persistent_ttl<K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(
-    env: &Env,
-    key: &K,
-) {
-    env.storage()
-        .persistent()
-        .extend_ttl(key, 50_000, 100_000);
+fn extend_persistent_ttl<K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &K) {
+    env.storage().persistent().extend_ttl(key, 50_000, 100_000);
 }
 
 fn require_init(env: &Env) -> Result<Config, Error> {
@@ -32,7 +27,14 @@ fn require_init(env: &Env) -> Result<Config, Error> {
         .ok_or(Error::NotInitialized)
 }
 
-fn touch_audit(env: &Env, agreement: &mut Agreement, action: &[u8], id: u64, index: u32, payload: soroban_sdk::Bytes) {
+fn touch_audit(
+    env: &Env,
+    agreement: &mut Agreement,
+    action: &[u8],
+    id: u64,
+    index: u32,
+    payload: soroban_sdk::Bytes,
+) {
     let prev = agreement.event_head.clone();
     agreement.event_seq = agreement.event_seq.saturating_add(1);
     agreement.event_head =
@@ -43,7 +45,7 @@ fn prior_milestones_complete(milestones: &Vec<Milestone>, index: u32) -> bool {
     if index == 0 {
         return true;
     }
-  for i in 0..index {
+    for i in 0..index {
         let m = milestones.get(i).unwrap();
         match m.status {
             Status::Released | Status::Resolved | Status::Refunded => {}
@@ -106,11 +108,7 @@ impl EscrowContract {
             });
         }
 
-        let mut next_id: u64 = env
-            .storage()
-            .instance()
-            .get(&NEXT_ID_KEY)
-            .unwrap_or(1);
+        let mut next_id: u64 = env.storage().instance().get(&NEXT_ID_KEY).unwrap_or(1);
         let id = next_id;
         next_id = next_id.saturating_add(1);
         env.storage().instance().set(&NEXT_ID_KEY, &next_id);
@@ -128,7 +126,14 @@ impl EscrowContract {
             event_head: head.clone(),
         };
 
-        touch_audit(&env, &mut agreement, b"created", id, 0, soroban_sdk::Bytes::new(&env));
+        touch_audit(
+            &env,
+            &mut agreement,
+            b"created",
+            id,
+            0,
+            soroban_sdk::Bytes::new(&env),
+        );
         let key = (Symbol::new(&env, "AGR"), id);
         env.storage().persistent().set(&key, &agreement);
         extend_persistent_ttl(&env, &key);
@@ -210,11 +215,7 @@ impl EscrowContract {
 
         let contract_addr = env.current_contract_address();
         let token_client = token::Client::new(&env, &agreement.token);
-        token_client.transfer(
-            &agreement.client,
-            &contract_addr,
-            &m.amount,
-        );
+        token_client.transfer(&agreement.client, &contract_addr, &m.amount);
 
         m.status = Status::Funded;
         agreement.milestones.set(index, m.clone());
@@ -223,10 +224,8 @@ impl EscrowContract {
         env.storage().persistent().set(&key, &agreement);
         extend_persistent_ttl(&env, &key);
 
-        env.events().publish(
-            (Symbol::new(&env, "funded"), id, index),
-            m.amount,
-        );
+        env.events()
+            .publish((Symbol::new(&env, "funded"), id, index), m.amount);
         Ok(())
     }
 
@@ -269,10 +268,8 @@ impl EscrowContract {
         env.storage().persistent().set(&key, &agreement);
         extend_persistent_ttl(&env, &key);
 
-        env.events().publish(
-            (Symbol::new(&env, "proof"), id, index),
-            proof_hash,
-        );
+        env.events()
+            .publish((Symbol::new(&env, "proof"), id, index), proof_hash);
         Ok(())
     }
 
@@ -369,10 +366,8 @@ impl EscrowContract {
         env.storage().persistent().set(&key, &agreement);
         extend_persistent_ttl(&env, &key);
 
-        env.events().publish(
-            (Symbol::new(&env, "refunded"), id, index),
-            m.amount,
-        );
+        env.events()
+            .publish((Symbol::new(&env, "refunded"), id, index), m.amount);
         Ok(())
     }
 
@@ -413,10 +408,8 @@ impl EscrowContract {
         env.storage().persistent().set(&key, &agreement);
         extend_persistent_ttl(&env, &key);
 
-        env.events().publish(
-            (Symbol::new(&env, "disputed"), id, index),
-            reason_hash,
-        );
+        env.events()
+            .publish((Symbol::new(&env, "disputed"), id, index), reason_hash);
         Ok(())
     }
 
@@ -532,10 +525,8 @@ fn agreement_client_auth_and_release(env: &Env, id: u64, index: u32) -> Result<(
     env.storage().persistent().set(&key, &agreement);
     extend_persistent_ttl(env, &key);
 
-    env.events().publish(
-        (Symbol::new(env, "released"), id, index),
-        m.amount,
-    );
+    env.events()
+        .publish((Symbol::new(env, "released"), id, index), m.amount);
     Ok(())
 }
 
