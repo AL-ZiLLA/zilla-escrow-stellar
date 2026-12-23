@@ -2,7 +2,7 @@ use super::*;
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
     token::{StellarAssetClient, TokenClient},
-    Address, BytesN, Env, IntoVal, Vec,
+    Address, BytesN, Env, Vec,
 };
 use types::Status;
 
