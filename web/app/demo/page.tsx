@@ -1,4 +1,5 @@
 import { DemoWorkspace } from "@/components/DemoWorkspace";
+import { getPublicBackendFromEnv } from "@/lib/stellar/backend";
 
 export default async function DemoPage({
   searchParams,
@@ -7,9 +8,6 @@ export default async function DemoPage({
 }) {
   const params = await searchParams;
   const autoRun = params.run === "auto";
-  return (
-    <div>
-      <DemoWorkspace autoRun={autoRun} />
-    </div>
-  );
+  const backendMode = getPublicBackendFromEnv();
+  return <DemoWorkspace autoRun={autoRun} backendMode={backendMode} />;
 }

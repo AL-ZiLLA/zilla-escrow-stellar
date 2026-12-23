@@ -1,15 +1,17 @@
 import type { PolicyCheck } from "@/lib/stellar/backend";
 
-const CHECKS = [
-  "Milestone funded",
-  "Proof hash on-chain",
-  "Prior milestones complete",
-  "Not in dispute",
-  "Due date rules satisfied",
+const DEFAULT_CHECKS = [
+  { id: "funded", label: "Milestone funded" },
+  { id: "proof", label: "Proof hash on-chain" },
+  { id: "order", label: "Prior milestones complete" },
+  { id: "dispute", label: "Not in dispute" },
+  { id: "due", label: "Due date rules satisfied" },
 ];
 
 export function PolicyGatePanel({ policy }: { policy: PolicyCheck | null }) {
   const passed = policy?.passed ?? false;
+  const items = policy?.checks ?? DEFAULT_CHECKS.map((c) => ({ ...c, ok: false }));
+
   return (
     <section className="rounded-lg border border-border bg-surface p-4" aria-labelledby="policy-title">
       <h2 id="policy-title" className="text-[15px] font-semibold text-primary">
@@ -17,17 +19,14 @@ export function PolicyGatePanel({ policy }: { policy: PolicyCheck | null }) {
       </h2>
       <p className="mt-1 text-[13px] text-secondary">Deterministic checks before client release.</p>
       <ul className="mt-3 space-y-2">
-        {CHECKS.map((label, i) => {
-          const ok = policy ? passed || i < 3 : false;
-          return (
-            <li key={label} className="flex items-center gap-2 text-[13px]">
-              <span aria-hidden className={ok ? "text-success" : "text-muted"}>
-                {ok ? "✓" : "○"}
-              </span>
-              <span className={ok ? "text-primary" : "text-secondary"}>{label}</span>
-            </li>
-          );
-        })}
+        {items.map((row) => (
+          <li key={row.id} className="flex items-center gap-2 text-[13px]">
+            <span aria-hidden className={row.ok ? "text-success" : "text-muted"}>
+              {row.ok ? "✓" : "○"}
+            </span>
+            <span className={row.ok ? "text-primary" : "text-secondary"}>{row.label}</span>
+          </li>
+        ))}
       </ul>
       {policy && (
         <p
@@ -36,6 +35,9 @@ export function PolicyGatePanel({ policy }: { policy: PolicyCheck | null }) {
         >
           {passed ? "Policy gate PASS" : `Policy gate FAIL (code ${policy.reasonCode})`}
         </p>
+      )}
+      {policy && !passed && policy.reasons.length > 0 && (
+        <p className="mt-1 text-[12px] text-secondary">{policy.reasons.join(" · ")}</p>
       )}
     </section>
   );

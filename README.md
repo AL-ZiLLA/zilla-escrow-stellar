@@ -1,19 +1,49 @@
 # zilla-escrow-stellar
 
-**Zilla Escrow on Stellar** — milestone escrow for agent-run service work (Stellar Hacks: Full Orbit).  
+**Zilla Escrow on Stellar** — milestone escrow for agent-run service work ([Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit)).  
 Testnet only · Apache-2.0 · Fresh implementation (no BSL `zilla-escrow` code).
 
 ## What it is
 
-Providers and clients agree on scope; the client funds milestones in **native XLM (SAC)** on Soroban testnet; an agent posts proof hashes; a **deterministic policy gate** controls release; timeouts refund; an arbiter can split disputes. Events form a **hash-chained audit trail**.
+Providers and clients agree on scope; the client funds milestones in **native XLM (SAC)** on Soroban testnet; an agent posts proof hashes; a **deterministic policy gate** (proof, order, dispute, due-date rules) controls release; timeouts refund; an arbiter can split disputes. Events form a **hash-chained audit trail** (SHA-256 `event_head` on-chain).
 
 ## Who it's for
 
-Agencies and platforms selling AI-agent-delivered services that need milestone payments with proofs and dispute handling.
+Agencies and platforms that sell **AI-agent-delivered services** and need milestone payments with deliverable proofs, deterministic release policy, and dispute handling—without pretending testnet funds are production money.
 
-## Prior work
+## Market fit
 
-The product idea continues [zilla-escrow](https://github.com/AL-ZiLLA/zilla-escrow) (Arbitrum/Arc, **BSL 1.1**). That codebase is **not** included here — everything in this repo is newly written under Apache-2.0.
+| Buyer | Pain | Zilla Escrow answer |
+|--------|------|---------------------|
+| AI service agencies | Clients delay pay until subjective “done” | Milestone funding + proof hash + policy gate |
+| Agent orchestration platforms | Need auditable handoffs | Hash-chained events + explorer links |
+| Ops / finance | Disputes on partial delivery | Timeout refund + arbiter split |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Web["web/ Next.js"]
+    Demo["DemoWorkspace"]
+    API["/api/health · /api/demo/fund"]
+    Backend["EscrowBackend"]
+  end
+  subgraph Chain["Soroban testnet"]
+    Contract["contracts/escrow"]
+    SAC["Native XLM SAC"]
+  end
+  Demo --> Backend
+  Backend -->|invoke / simulate| Contract
+  Contract --> SAC
+  API --> Friendbot["Friendbot fund"]
+```
+
+## Demo script (judges)
+
+1. `cd web && npm ci && cp .env.example .env.local && npm run dev`
+2. Open `/demo?run=auto` — Friendbot funds four ephemeral roles, runs create → accept → fund → proof → policy → release → dispute → split.
+3. Audit rows link to **Stellar Expert** only when a real testnet hash exists; otherwise **“Simulated demo — not on-chain”**.
+4. `/verify` lists contract ID, WASM hash, deploy tx from `deployments/testnet.json`.
 
 ## Network (locked)
 
@@ -24,38 +54,33 @@ The product idea continues [zilla-escrow](https://github.com/AL-ZiLLA/zilla-escr
 | Horizon | `https://horizon-testnet.stellar.org` |
 | Friendbot | `https://friendbot.stellar.org` |
 
-If `NEXT_PUBLIC_STELLAR_NETWORK` is `PUBLIC` / `mainnet`, the app **refuses to start**.
+Build and runtime **refuse `PUBLIC` / mainnet** (`next.config.ts` + blocking layout).
 
 ## How to run
 
 ```bash
 ./scripts/setup.sh
-cd web && cp .env.example .env.local && npm run dev
+./scripts/deploy-testnet.sh   # writes deployments/testnet.json + native XLM SAC
+cd web && cp .env.example .env.local
+# Set NEXT_PUBLIC_CONTRACT_ID and NEXT_PUBLIC_XLM_SAC_ADDRESS from deployments/testnet.json
+npm run dev
 ```
 
-Open [http://localhost:3000/demo?run=auto](http://localhost:3000/demo?run=auto) for the one-click demo (Friendbot-funded ephemeral keys in `sessionStorage`).
-
-### Contract
+Contract tests & WASM:
 
 ```bash
-cd contracts/escrow
-stellar contract build
-cargo test   # via stellar toolchain in CI
+cd contracts/escrow && cargo test && stellar contract build
 ```
 
-Testnet deploy: `./scripts/deploy-testnet.sh` (writes `deployments/testnet.json`).
+## Prior work
 
-### Health
+Inspired by [zilla-escrow](https://github.com/AL-ZiLLA/zilla-escrow) (Arbitrum/Arc, **BSL 1.1**). Not included; all code here is new under Apache-2.0.
 
-`GET /api/health` → `{ network: "testnet", backend, contractId }`.
+## Unfinished / honest
 
-## Unfinished / honest list (Pass 1)
-
-- **Testnet contract ID** — deploy targeted Dec 25; UI demo simulates the full flow until `NEXT_PUBLIC_CONTRACT_ID` is set.
-- **Live Soroban writes from the browser** — Pass 2 wiring to deployed contract.
-- **Varial/Freighter** wallet connect — stretch; Demo Mode is primary.
+- **Varial/Freighter** wallet connect — stretch (Demo Mode is primary).
 - **Testnet USDC SAC** — stretch; native XLM SAC is default.
-- **Playwright E2E** — scheduled Dec 26.
+- **Dec 25, 6:00 PM MT** — fallback gate to Claimable Balances if Soroban path blocked (`NEXT_PUBLIC_ESCROW_BACKEND=claimable`).
 
 ## License
 

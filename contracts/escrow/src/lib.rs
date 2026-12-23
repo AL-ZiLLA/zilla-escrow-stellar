@@ -13,12 +13,20 @@ use types::{Agreement, Config, Milestone, PolicyResult, Status};
 const CONFIG_KEY: soroban_sdk::Symbol = soroban_sdk::symbol_short!("CFG");
 const NEXT_ID_KEY: soroban_sdk::Symbol = soroban_sdk::symbol_short!("NXTID");
 
+/// Extend storage through hackathon judging window (~35+ days at ~5s/ledger).
+const TTL_THRESHOLD: u32 = 1_500_000;
+const TTL_EXTEND_TO: u32 = 2_000_000;
+
 fn extend_instance_ttl(env: &Env) {
-    env.storage().instance().extend_ttl(50_000, 100_000);
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 fn extend_persistent_ttl<K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &K) {
-    env.storage().persistent().extend_ttl(key, 50_000, 100_000);
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 fn require_init(env: &Env) -> Result<Config, Error> {
@@ -314,6 +322,14 @@ impl EscrowContract {
             });
         }
 
+        let ledger = env.ledger().sequence();
+        if ledger > m.due_ledger {
+            return Ok(PolicyResult {
+                passed: false,
+                reason_code: Error::InvalidState as u32,
+            });
+        }
+
         Ok(PolicyResult {
             passed: true,
             reason_code: 0,
@@ -344,11 +360,8 @@ impl EscrowContract {
         }
 
         let mut m = agreement.milestones.get(index).unwrap();
-        if m.status == Status::Released || m.status == Status::Refunded {
-            return Err(Error::AlreadyReleased);
-        }
-        if m.status == Status::Disputed {
-            return Err(Error::Disputed);
+        if m.status != Status::Funded && m.status != Status::ProofSubmitted {
+            return Err(Error::InvalidState);
         }
 
         let ledger = env.ledger().sequence();
@@ -446,8 +459,15 @@ impl EscrowContract {
             return Err(Error::InvalidSplit);
         }
 
-        let provider_amt = m.amount * (provider_bps as i128) / 10_000;
-        let client_amt = m.amount - provider_amt;
+        let provider_amt = m
+            .amount
+            .checked_mul(provider_bps as i128)
+            .and_then(|v| v.checked_div(10_000))
+            .ok_or(Error::InvalidSplit)?;
+        let client_amt = m
+            .amount
+            .checked_sub(provider_amt)
+            .ok_or(Error::InvalidSplit)?;
 
         let contract_addr = env.current_contract_address();
         let token_client = token::Client::new(&env, &agreement.token);
@@ -502,17 +522,17 @@ fn agreement_client_auth_and_release(env: &Env, id: u64, index: u32) -> Result<(
         return Err(Error::MilestoneNotFound);
     }
 
-    let policy = EscrowContract::check_policy(env.clone(), id, index)?;
-    if !policy.passed {
-        return Err(Error::PolicyRejected);
-    }
-
     let mut m = agreement.milestones.get(index).unwrap();
     if m.status == Status::Released {
         return Err(Error::AlreadyReleased);
     }
     if m.status == Status::Disputed {
         return Err(Error::Disputed);
+    }
+
+    let policy = EscrowContract::check_policy(env.clone(), id, index)?;
+    if !policy.passed {
+        return Err(Error::PolicyRejected);
     }
 
     let contract_addr = env.current_contract_address();

@@ -18,12 +18,27 @@ export interface AuditEvent {
   txHash?: string;
   detail?: string;
   chainHash?: string;
+  /** Off-chain scripted demo — never link to explorer */
+  simulated?: boolean;
+  chainInput?: {
+    action: string;
+    agreementId: bigint;
+    index: number;
+    payloadHex?: string;
+  };
+}
+
+export interface PolicyCheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
 }
 
 export interface PolicyCheck {
   passed: boolean;
   reasonCode: number;
   reasons: string[];
+  checks?: PolicyCheckItem[];
 }
 
 export interface AgreementView {
@@ -65,7 +80,14 @@ export interface EscrowBackend {
 }
 
 export function getBackendFromEnv(): "soroban" | "claimable" {
-  const backend = process.env.ESCROW_BACKEND ?? "soroban";
+  const backend =
+    process.env.NEXT_PUBLIC_ESCROW_BACKEND ??
+    process.env.ESCROW_BACKEND ??
+    "soroban";
   if (backend === "claimable") return "claimable";
   return "soroban";
+}
+
+export function getPublicBackendFromEnv(): "soroban" | "claimable" {
+  return getBackendFromEnv();
 }

@@ -1,7 +1,5 @@
-import { getBackendFromEnv } from "@/lib/stellar/backend";
-
-export function BackendBadge() {
-  const backend = getBackendFromEnv();
+export function BackendBadge({ mode }: { mode: "soroban" | "claimable" }) {
+  const backend = mode;
   const label =
     backend === "claimable" ? "Claimable Balances (fallback)" : "Soroban";
   return (

@@ -4,15 +4,10 @@ import type { AgreementView, EscrowBackend, PolicyCheck } from "./backend";
 export class ClaimableBackend implements EscrowBackend {
   readonly name = "claimable" as const;
 
-  async createDemoAgreement(input: {
-    provider: string;
-    client: string;
-    agent: string;
-    arbiter: string;
-    scopeHash: string;
-    amounts: string[];
-    dueLedgers: number[];
-  }): Promise<{ agreementId: string; txHash?: string }> {
+  async createDemoAgreement(
+    ..._args: [Parameters<EscrowBackend["createDemoAgreement"]>[0]]
+  ): Promise<{ agreementId: string; txHash?: string }> {
+    void _args;
     return { agreementId: `cb-${Date.now()}`, txHash: "simulated-claimable-create" };
   }
 

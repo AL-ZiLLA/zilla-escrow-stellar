@@ -1,3 +1,9 @@
+import {
+  advanceAuditHead,
+  payloadAmount,
+  verifyChainLinks,
+  type ChainEventInput,
+} from "../audit/chain";
 import type { AgreementView, AuditEvent, MilestoneStatus, PolicyCheck } from "../stellar/backend";
 
 export interface DemoState {
@@ -6,26 +12,14 @@ export interface DemoState {
   events: AuditEvent[];
   auditHead: string;
   activeStep: number;
+  activeMilestone: number;
   role: "client" | "provider" | "agent" | "arbiter";
   policy: PolicyCheck | null;
+  liveChain: boolean;
+  scopeHashHex: string;
 }
 
-function fakeTx() {
-  return (
-    Math.random().toString(16).slice(2, 10) +
-    Math.random().toString(16).slice(2, 10) +
-    Math.random().toString(16).slice(2, 10)
-  );
-}
-
-function hashChain(prev: string, payload: string): string {
-  // Browser demo only — judges verify on-chain in live deploy
-  let h = prev;
-  for (let i = 0; i < payload.length; i++) {
-    h = (parseInt(h.slice(0, 8), 16) ^ payload.charCodeAt(i)).toString(16).padStart(8, "0") + h.slice(8);
-  }
-  return h.slice(0, 64).padEnd(64, "0");
-}
+const STROOPS = 10_000_000n;
 
 export function createInitialDemoState(bundle: {
   provider: string;
@@ -34,6 +28,7 @@ export function createInitialDemoState(bundle: {
   arbiter: string;
 }): DemoState {
   const agreementId = "1";
+  const scopeHashHex = "ab".repeat(32);
   const agreement: AgreementView = {
     id: agreementId,
     provider: bundle.provider,
@@ -50,24 +45,50 @@ export function createInitialDemoState(bundle: {
     agreementId,
     agreement,
     events: [],
-    auditHead: agreement.auditHead ?? "0".repeat(64),
+    auditHead: "0".repeat(64),
     activeStep: 0,
+    activeMilestone: 0,
     role: "client",
     policy: null,
+    liveChain: false,
+    scopeHashHex,
   };
 }
 
-export function pushEvent(state: DemoState, action: string, detail?: string, milestoneIndex?: number): DemoState {
-  const txHash = fakeTx();
-  const chainHash = hashChain(state.auditHead, `${action}:${milestoneIndex ?? ""}:${detail ?? ""}`);
+async function appendChainEvent(
+  state: DemoState,
+  input: {
+    action: string;
+    detail?: string;
+    milestoneIndex?: number;
+    txHash?: string;
+    simulated?: boolean;
+    chainInput: ChainEventInput;
+  },
+): Promise<DemoState> {
+  const seq = state.events.length + 1;
+  const chainHash = await advanceAuditHead({
+    prevHeadHex: state.auditHead,
+    seq,
+    action: input.chainInput.action,
+    agreementId: input.chainInput.agreementId,
+    index: input.chainInput.index,
+    payload: input.chainInput.payload,
+  });
   const event: AuditEvent = {
-    id: `${state.events.length + 1}`,
+    id: String(seq),
     at: new Date().toISOString(),
-    action,
-    milestoneIndex,
-    txHash,
-    detail,
+    action: input.action,
+    milestoneIndex: input.milestoneIndex,
+    txHash: input.txHash,
+    simulated: input.simulated ?? !input.txHash,
+    detail: input.detail,
     chainHash,
+    chainInput: {
+      action: input.chainInput.action,
+      agreementId: input.chainInput.agreementId,
+      index: input.chainInput.index,
+    },
   };
   return {
     ...state,
@@ -77,7 +98,174 @@ export function pushEvent(state: DemoState, action: string, detail?: string, mil
   };
 }
 
+export async function verifyDemoAuditChain(state: DemoState): Promise<boolean> {
+  if (state.events.length === 0) return false;
+  const rows = state.events.map((e) => ({
+    chainHash: e.chainHash,
+    chainInput: {
+      action: e.chainInput?.action ?? e.action,
+      agreementId: BigInt(state.agreementId),
+      index: e.chainInput?.index ?? e.milestoneIndex ?? 0,
+      payload: undefined,
+    },
+  }));
+  return verifyChainLinks(rows);
+}
+
 export function setMilestoneStatus(state: DemoState, index: number, status: MilestoneStatus): DemoState {
   const milestones = state.agreement.milestones.map((m) => (m.index === index ? { ...m, status } : m));
-  return { ...state, agreement: { ...state.agreement, milestones } };
+  return { ...state, agreement: { ...state.agreement, milestones }, activeMilestone: index };
+}
+
+export async function recordCreated(state: DemoState, txHash?: string): Promise<DemoState> {
+  return appendChainEvent(state, {
+    action: "created",
+    detail: "Agreement with 2 milestones",
+    txHash,
+    simulated: !txHash,
+    chainInput: { action: "created", agreementId: BigInt(state.agreementId), index: 0 },
+  });
+}
+
+export async function recordAccepted(state: DemoState, txHash?: string): Promise<DemoState> {
+  const s = setMilestoneStatus(setMilestoneStatus(state, 0, "accepted"), 1, "accepted");
+  return appendChainEvent(s, {
+    action: "accepted",
+    detail: "Client confirmed scope hash",
+    txHash,
+    simulated: !txHash,
+    chainInput: { action: "accepted", agreementId: BigInt(s.agreementId), index: 0 },
+  });
+}
+
+export async function recordFunded(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const amount = index === 0 ? 10n * STROOPS : 5n * STROOPS;
+  const s = setMilestoneStatus(state, index, "funded");
+  return appendChainEvent(s, {
+    action: "funded",
+    detail: `Milestone ${index + 1} funded`,
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: {
+      action: "funded",
+      agreementId: BigInt(s.agreementId),
+      index,
+      payload: payloadAmount(amount),
+    },
+  });
+}
+
+export async function recordProof(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const s = setMilestoneStatus(state, index, "proof_submitted");
+  const proof = new Uint8Array(32).fill(index + 7);
+  return appendChainEvent(s, {
+    action: "proof",
+    detail: "Agent posted deliverable hash",
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: {
+      action: "proof",
+      agreementId: BigInt(s.agreementId),
+      index,
+      payload: proof,
+    },
+  });
+}
+
+export async function recordReleased(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const amount = index === 0 ? 10n * STROOPS : 5n * STROOPS;
+  const s = setMilestoneStatus(state, index, "released");
+  return appendChainEvent(s, {
+    action: "released",
+    detail: `Milestone ${index + 1} released to provider`,
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: {
+      action: "released",
+      agreementId: BigInt(s.agreementId),
+      index,
+      payload: payloadAmount(amount),
+    },
+  });
+}
+
+export async function recordDisputed(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const s = setMilestoneStatus(state, index, "disputed");
+  const reason = new Uint8Array(32).fill(0xdd);
+  return appendChainEvent(s, {
+    action: "disputed",
+    detail: "Dispute opened",
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: { action: "disputed", agreementId: BigInt(s.agreementId), index, payload: reason },
+  });
+}
+
+export async function recordResolved(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const s = setMilestoneStatus(state, index, "resolved");
+  return appendChainEvent(s, {
+    action: "resolved",
+    detail: "Arbiter split 60/40",
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: {
+      action: "resolved",
+      agreementId: BigInt(s.agreementId),
+      index,
+      payload: payloadAmount(6n * STROOPS),
+    },
+  });
+}
+
+export async function recordRefunded(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const amount = 2n * STROOPS;
+  const s = setMilestoneStatus(state, index, "refunded");
+  return appendChainEvent(s, {
+    action: "refunded",
+    detail: "Timeout refund to client",
+    milestoneIndex: index,
+    txHash,
+    simulated: !txHash,
+    chainInput: {
+      action: "refunded",
+      agreementId: BigInt(s.agreementId),
+      index,
+      payload: payloadAmount(amount),
+    },
+  });
+}
+
+export function policyPass(): PolicyCheck {
+  return {
+    passed: true,
+    reasonCode: 0,
+    reasons: [],
+    checks: [
+      { id: "funded", label: "Milestone funded", ok: true },
+      { id: "proof", label: "Proof hash on-chain", ok: true },
+      { id: "order", label: "Prior milestones complete", ok: true },
+      { id: "dispute", label: "Not in dispute", ok: true },
+      { id: "due", label: "Due date rules satisfied", ok: true },
+    ],
+  };
+}
+
+export function policyFailMissingProof(): PolicyCheck {
+  return {
+    passed: false,
+    reasonCode: 9,
+    reasons: ["Proof missing — release disabled"],
+    checks: [
+      { id: "funded", label: "Milestone funded", ok: true },
+      { id: "proof", label: "Proof hash on-chain", ok: false },
+      { id: "order", label: "Prior milestones complete", ok: true },
+      { id: "dispute", label: "Not in dispute", ok: true },
+      { id: "due", label: "Due date rules satisfied", ok: true },
+    ],
+  };
 }

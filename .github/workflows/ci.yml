@@ -56,6 +56,12 @@ jobs:
         working-directory: web
       - run: npm run lint
         working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npx playwright install chromium
+        working-directory: web
+      - run: npm run test:e2e
+        working-directory: web
       - run: npm run build
         working-directory: web
         env:

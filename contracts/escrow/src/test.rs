@@ -1,10 +1,8 @@
-#![cfg(test)]
-
 use super::*;
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
-    token::StellarAssetClient,
-    Address, BytesN, Env, Vec,
+    token::{StellarAssetClient, TokenClient},
+    Address, BytesN, Env, IntoVal, Vec,
 };
 use types::Status;
 
@@ -20,6 +18,10 @@ fn mint(env: &Env, token: &Address, to: &Address, amount: i128) {
     stellar.mint(to, &amount);
 }
 
+fn balance(env: &Env, token: &Address, holder: &Address) -> i128 {
+    TokenClient::new(env, token).balance(holder)
+}
+
 #[allow(dead_code)]
 struct Parties {
     admin: Address,
@@ -28,6 +30,7 @@ struct Parties {
     agent: Address,
     arbiter: Address,
     token: Address,
+    escrow: Address,
 }
 
 fn setup_contract(env: &Env) -> (EscrowContractClient<'_>, Parties) {
@@ -55,6 +58,7 @@ fn setup_contract(env: &Env) -> (EscrowContractClient<'_>, Parties) {
             agent,
             arbiter,
             token,
+            escrow: contract_id,
         },
     )
 }
@@ -226,7 +230,7 @@ fn double_release_fails() {
     client.submit_proof(&id, &0, &proof, &p.agent);
     client.release_milestone(&id, &0);
     let again = client.try_release_milestone(&id, &0);
-    assert_eq!(again, Err(Ok(Error::PolicyRejected)));
+    assert_eq!(again, Err(Ok(Error::AlreadyReleased)));
 }
 
 #[test]
@@ -296,7 +300,7 @@ fn dispute_blocks_release() {
     client.submit_proof(&id, &0, &proof, &p.agent);
     client.open_dispute(&id, &0, &reason, &p.client);
     let rel = client.try_release_milestone(&id, &0);
-    assert_eq!(rel, Err(Ok(Error::PolicyRejected)));
+    assert_eq!(rel, Err(Ok(Error::Disputed)));
 }
 
 #[test]
@@ -506,4 +510,132 @@ fn resolve_requires_arbiter() {
     client.open_dispute(&id, &0, &scope_hash(&env, 5), &p.client);
     let r = client.try_resolve_dispute(&id, &0, &5000, &p.client);
     assert_eq!(r, Err(Ok(Error::Unauthorized)));
+}
+
+#[test]
+fn refund_never_funded_milestone_rejected() {
+    let env = Env::default();
+    set_ledger_sequence(&env, 250);
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[1000]),
+        &due_ledgers(&env, &[200]),
+    );
+    client.accept_agreement(&id, &p.client, &scope);
+    let before = balance(&env, &p.token, &p.escrow);
+    let r = client.try_refund_milestone(&id, &0, &p.client);
+    assert_eq!(r, Err(Ok(Error::InvalidState)));
+    assert_eq!(balance(&env, &p.token, &p.escrow), before);
+}
+
+#[test]
+fn refund_resolved_milestone_does_not_drain_sibling_funds() {
+    let env = Env::default();
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[1000, 2000]),
+        &due_ledgers(&env, &[300, 400]),
+    );
+    client.accept_agreement(&id, &p.client, &scope);
+    client.fund_milestone(&id, &0);
+    client.open_dispute(&id, &0, &scope_hash(&env, 2), &p.client);
+    client.resolve_dispute(&id, &0, &5000, &p.arbiter);
+    client.fund_milestone(&id, &1);
+
+    let contract_before = balance(&env, &p.token, &p.escrow);
+    set_ledger_sequence(&env, 450);
+    let r = client.try_refund_milestone(&id, &0, &p.client);
+    assert_eq!(r, Err(Ok(Error::InvalidState)));
+    assert_eq!(balance(&env, &p.token, &p.escrow), contract_before);
+}
+
+#[test]
+fn balances_conserved_on_happy_path() {
+    let env = Env::default();
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let proof = scope_hash(&env, 3);
+    let amount: i128 = 1000;
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[amount]),
+        &due_ledgers(&env, &[500]),
+    );
+    let total_before = balance(&env, &p.token, &p.client)
+        + balance(&env, &p.token, &p.provider)
+        + balance(&env, &p.token, &p.escrow);
+
+    client.accept_agreement(&id, &p.client, &scope);
+    client.fund_milestone(&id, &0);
+    client.submit_proof(&id, &0, &proof, &p.agent);
+    client.release_milestone(&id, &0);
+
+    let total_after = balance(&env, &p.token, &p.client)
+        + balance(&env, &p.token, &p.provider)
+        + balance(&env, &p.token, &p.escrow);
+    assert_eq!(total_before, total_after);
+}
+
+#[test]
+fn policy_fails_after_due_ledger() {
+    let env = Env::default();
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let proof = scope_hash(&env, 4);
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[1000]),
+        &due_ledgers(&env, &[200]),
+    );
+    client.accept_agreement(&id, &p.client, &scope);
+    client.fund_milestone(&id, &0);
+    client.submit_proof(&id, &0, &proof, &p.agent);
+    set_ledger_sequence(&env, 250);
+    let pol = client.check_policy(&id, &0);
+    assert!(!pol.passed);
+}
+
+#[test]
+fn fund_requires_client_auth() {
+    let env = Env::default();
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[1000]),
+        &due_ledgers(&env, &[200]),
+    );
+    client.accept_agreement(&id, &p.client, &scope);
+    env.set_auths(&[]);
+    let r = client.try_fund_milestone(&id, &0);
+    assert!(r.is_err());
 }

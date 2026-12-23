@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BackendBadge } from "./BackendBadge";
 import { NetworkBadge } from "./NetworkBadge";
 
-export function Header() {
+export function Header({ backendMode }: { backendMode: "soroban" | "claimable" }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-4 px-4 md:px-6">
@@ -18,7 +18,7 @@ export function Header() {
         </Link>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <NetworkBadge />
-          <BackendBadge />
+          <BackendBadge mode={backendMode} />
           <Link
             href="/demo?run=auto"
             className="rounded-md bg-zilla px-3 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zilla"
