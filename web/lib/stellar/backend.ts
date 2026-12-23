@@ -22,7 +22,7 @@ export interface AuditEvent {
   simulated?: boolean;
   chainInput?: {
     action: string;
-    agreementId: bigint;
+    agreementId?: bigint;
     index: number;
     payloadHex?: string;
   };
