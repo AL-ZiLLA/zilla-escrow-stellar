@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveDemoAgreement } from "@/lib/demo/agreement-store";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 
 export async function GET(
@@ -7,12 +8,15 @@ export async function GET(
 ) {
   const { id } = await params;
   const contractId = process.env.NEXT_PUBLIC_CONTRACT_ID;
-  if (!contractId) {
-    return NextResponse.json({ error: "Contract not deployed" }, { status: 503 });
+  if (contractId) {
+    const agreement = await fetchAgreementFromChain(contractId, id);
+    if (agreement) {
+      return NextResponse.json(agreement);
+    }
   }
-  const agreement = await fetchAgreementFromChain(contractId, id);
-  if (!agreement) {
-    return NextResponse.json({ error: "Agreement not found" }, { status: 404 });
+  const demo = resolveDemoAgreement(id);
+  if (demo) {
+    return NextResponse.json(demo);
   }
-  return NextResponse.json(agreement);
+  return NextResponse.json({ error: "Agreement not found" }, { status: 404 });
 }

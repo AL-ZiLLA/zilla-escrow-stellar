@@ -11,11 +11,17 @@ DEPLOYER_ADDR="$(stellar keys address deployer)"
 curl -sSf "https://friendbot.stellar.org?addr=${DEPLOYER_ADDR}" >/dev/null
 
 stellar contract build
-WASM="target/wasm32v1-none/release/zilla_escrow.wasm"
+WASM="$ROOT/contracts/target/wasm32v1-none/release/zilla_escrow.wasm"
+if [[ ! -f "$WASM" ]]; then
+  echo "WASM not found at $WASM" >&2
+  exit 1
+fi
 WASM_HASH="$(sha256sum "$WASM" | awk '{print $1}')"
 
 UPLOAD_HASH="$(stellar contract upload --wasm "$WASM" --source deployer --network testnet)"
-CID="$(stellar contract deploy --wasm-hash "$UPLOAD_HASH" --source deployer --network testnet)"
+DEPLOY_OUT="$(stellar contract deploy --wasm-hash "$UPLOAD_HASH" --source deployer --network testnet 2>&1 | tee /dev/stderr)"
+CID="$(echo "$DEPLOY_OUT" | tail -n1 | tr -d '[:space:]')"
+DEPLOY_TX="$(echo "$DEPLOY_OUT" | grep -oE '[a-f0-9]{64}' | head -n1 || true)"
 
 stellar contract invoke \
   --id "$CID" \
@@ -25,8 +31,6 @@ stellar contract invoke \
   --admin "$DEPLOYER_ADDR" >/dev/null || true
 
 XLM_SAC="$(stellar contract id asset --asset native --network testnet)"
-
-DEPLOY_TX="$(stellar tx list --limit 1 --network testnet 2>/dev/null | head -1 || echo "")"
 
 OUT="$ROOT/deployments/testnet.json"
 jq -n \

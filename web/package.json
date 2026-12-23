@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:unit": "tsx --test lib/audit/chain.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
@@ -26,6 +27,7 @@
     "eslint-config-next": "15.5.31",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "@playwright/test": "^1.49.0"
+    "@playwright/test": "^1.49.0",
+    "tsx": "^4.19.2"
   }
 }

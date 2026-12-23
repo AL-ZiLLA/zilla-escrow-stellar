@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AuditTrail } from "@/components/AuditTrail";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
 import type { AgreementView } from "@/lib/stellar/backend";
+import { resolveDemoAgreement } from "@/lib/demo/agreement-store";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 
 async function loadAgreement(id: string): Promise<AgreementView | null> {
@@ -11,15 +12,8 @@ async function loadAgreement(id: string): Promise<AgreementView | null> {
     const onChain = await fetchAgreementFromChain(contractId, id);
     if (onChain) return onChain;
   }
-  const base = process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : process.env.NEXT_PUBLIC_APP_URL ?? "http://127.0.0.1:3000";
-  try {
-    const res = await fetch(`${base}/api/agreement/${id}`, { cache: "no-store" });
-    if (res.ok) return (await res.json()) as AgreementView;
-  } catch {
-    /* fall through */
-  }
+  const inMemory = resolveDemoAgreement(id);
+  if (inMemory) return inMemory;
   return null;
 }
 

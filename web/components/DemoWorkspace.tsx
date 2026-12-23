@@ -9,6 +9,7 @@ import {
 } from "@/lib/stellar/accounts";
 import type { EscrowBackend, EscrowRole, PolicyCheck } from "@/lib/stellar/backend";
 import { ClaimableBackend } from "@/lib/stellar/claimable";
+import { SimulatedBackend } from "@/lib/stellar/simulated-backend";
 import {
   createInitialDemoState,
   policyFailMissingProof,
@@ -54,32 +55,54 @@ export function DemoWorkspace({
   const [policy, setPolicy] = useState<PolicyCheck | null>(null);
   const [chainVerified, setChainVerified] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
+  const [simulatedMode, setSimulatedMode] = useState(false);
   const [agreementId, setAgreementId] = useState<string | null>(null);
+
+  const role = state?.role ?? "client";
+  const activeIndex = state?.activeMilestone ?? 0;
 
   const scopeHex = useMemo(
     () => Array.from(scopeHashDemo()).map((b) => b.toString(16).padStart(2, "0")).join(""),
     [],
   );
 
-  const makeBackend = useCallback(
-    (keys: DemoKeyBundle): EscrowBackend => {
+  const resolveBackend = useCallback(
+    async (keys: DemoKeyBundle): Promise<EscrowBackend> => {
       if (backendMode === "claimable") return new ClaimableBackend();
-      return new SorobanBackend(keys);
+      if (await sorobanReachable()) return new SorobanBackend(keys);
+      return new SimulatedBackend();
     },
     [backendMode],
   );
 
-  const applyState = useCallback(async (s: DemoState, p: PolicyCheck | null) => {
-    setState(s);
-    if (p) setPolicy(p);
-    const ok = await verifyDemoAuditChain(s);
-    setChainVerified(ok);
+  const syncAgreementView = useCallback(async (agreement: DemoState["agreement"]) => {
+    try {
+      await fetch("/api/demo/agreement", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(agreement),
+      });
+    } catch {
+      /* demo sync best-effort */
+    }
   }, []);
+
+  const applyState = useCallback(
+    async (s: DemoState, p: PolicyCheck | null) => {
+      setState(s);
+      if (p) setPolicy(p);
+      void syncAgreementView(s.agreement);
+      const ok = await verifyDemoAuditChain(s);
+      setChainVerified(ok);
+    },
+    [syncAgreementView],
+  );
 
   const runMainScript = useCallback(
     async (keys: DemoKeyBundle, backend: EscrowBackend) => {
-      const onLive = backend.name === "soroban" && (await sorobanReachable());
+      const onLive = backend.name === "soroban";
       setLiveMode(onLive);
+      setSimulatedMode(backend.name === "simulated");
       let s = createInitialDemoState(keys);
       s.liveChain = onLive;
 
@@ -132,23 +155,27 @@ export function DemoWorkspace({
     [applyState, scopeHex],
   );
 
-  const runPolicyFailDemo = useCallback(async (keys: DemoKeyBundle, _backend: EscrowBackend) => {
-    let s = createInitialDemoState(keys);
-    s = setMilestoneStatus(s, 0, "funded");
-    const pol = policyFailMissingProof();
-    await applyState(s, pol);
-    setPhase("policy_demo");
-  }, [applyState]);
+  const runPolicyFailDemo = useCallback(
+    async (keys: DemoKeyBundle) => {
+      let s = createInitialDemoState(keys);
+      s = setMilestoneStatus(s, 0, "funded");
+      const pol = policyFailMissingProof();
+      await applyState(s, pol);
+      setPhase("policy_demo");
+    },
+    [applyState],
+  );
 
   const runTimeoutRefund = useCallback(
-    async (keys: DemoKeyBundle, backend: EscrowBackend) => {
-      if (!agreementId && backend.name !== "claimable") {
-        setError("Run the main demo first to create an on-chain agreement.");
-        return;
-      }
+    async (keys: DemoKeyBundle) => {
+      const backend = await resolveBackend(keys);
       const id = agreementId ?? "1";
       let s = state ?? createInitialDemoState(keys);
-      const idx = 0;
+      const idx = 1;
+      const st = s.agreement.milestones[idx]!.status;
+      if (st === "resolved" || st === "released" || st === "refunded" || st === "disputed") {
+        s = setMilestoneStatus(s, idx, "funded");
+      }
       if (s.agreement.milestones[idx]!.status === "created") {
         const acc = await backend.acceptAgreement(id, keys.client, scopeHex);
         s = await recordAccepted(s, acc.txHash);
@@ -159,8 +186,66 @@ export function DemoWorkspace({
       s = await recordRefunded(s, idx, ref.txHash);
       await applyState(s, null);
     },
-    [agreementId, applyState, scopeHex, state],
+    [agreementId, applyState, resolveBackend, scopeHex, state],
   );
+
+  const runManualFund = useCallback(async () => {
+    if (!bundle || !state) return;
+    const backend = await resolveBackend(bundle);
+    const id = agreementId ?? "1";
+    let s = state;
+    const m = s.agreement.milestones[activeIndex]!;
+    if (m.status === "created") {
+      const acc = await backend.acceptAgreement(id, bundle.client, scopeHex);
+      s = await recordAccepted(s, acc.txHash);
+    }
+    const f = await backend.fundMilestone(id, activeIndex);
+    s = await recordFunded(s, activeIndex, f.txHash);
+    await applyState(s, null);
+  }, [activeIndex, agreementId, applyState, bundle, resolveBackend, scopeHex, state]);
+
+  const runManualProof = useCallback(async () => {
+    if (!bundle || !state) return;
+    const backend = await resolveBackend(bundle);
+    const id = agreementId ?? "1";
+    const proof = Array.from(proofHashDemo(activeIndex + 1))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const pr = await backend.submitProof(id, activeIndex, proof);
+    const s = await recordProof(state, activeIndex, pr.txHash);
+    const pol = liveMode ? await backend.checkPolicy(id, activeIndex) : policyPass();
+    await applyState(s, pol);
+  }, [activeIndex, agreementId, applyState, bundle, liveMode, resolveBackend, state]);
+
+  const runManualRelease = useCallback(async () => {
+    if (!bundle || !state || !policy?.passed) return;
+    const backend = await resolveBackend(bundle);
+    const id = agreementId ?? "1";
+    const rel = await backend.releaseMilestone(id, activeIndex);
+    const s = await recordReleased(state, activeIndex, rel.txHash);
+    await applyState(s, policy);
+  }, [activeIndex, agreementId, applyState, bundle, policy, resolveBackend, state]);
+
+  const runManualDispute = useCallback(async () => {
+    if (!bundle || !state) return;
+    const backend = await resolveBackend(bundle);
+    const id = agreementId ?? "1";
+    const proof = Array.from(proofHashDemo(activeIndex + 1))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const disp = await backend.openDispute(id, activeIndex, proof);
+    const s = await recordDisputed(state, activeIndex, disp.txHash);
+    await applyState(s, null);
+  }, [activeIndex, agreementId, applyState, bundle, resolveBackend, state]);
+
+  const runManualResolve = useCallback(async () => {
+    if (!bundle || !state) return;
+    const backend = await resolveBackend(bundle);
+    const id = agreementId ?? "1";
+    const res = await backend.resolveDispute(id, activeIndex, 6000);
+    const s = await recordResolved(state, activeIndex, res.txHash);
+    await applyState(s, null);
+  }, [activeIndex, agreementId, applyState, bundle, resolveBackend, state]);
 
   const launch = useCallback(async () => {
     setError(null);
@@ -171,20 +256,17 @@ export function DemoWorkspace({
       await fundDemoAccounts(b);
       setBundle(b);
       setPhase("running");
-      const backend = makeBackend(b);
+      const backend = await resolveBackend(b);
       await runMainScript(b, backend);
     } catch (e) {
       setPhase("error");
       setError(e instanceof Error ? e.message : "Demo failed");
     }
-  }, [makeBackend, runMainScript]);
+  }, [resolveBackend, runMainScript]);
 
   useEffect(() => {
     if (autoRun && phase === "idle") void launch();
   }, [autoRun, launch, phase]);
-
-  const role = state?.role ?? "client";
-  const activeIndex = state?.activeMilestone ?? 0;
 
   const actionHint = useMemo(() => {
     const m = state?.agreement.milestones[activeIndex];
@@ -200,7 +282,9 @@ export function DemoWorkspace({
 
   const verifiedLabel = liveMode
     ? "audit chain verified ✓ (on-chain head pending read)"
-    : "audit chain verified ✓ (simulated SHA-256 demo)";
+    : simulatedMode
+      ? "audit chain verified ✓ (simulated SHA-256 demo)"
+      : "audit chain verified ✓ (simulated SHA-256 demo)";
 
   return (
     <div className="pb-28 lg:pb-0">
@@ -230,37 +314,43 @@ export function DemoWorkspace({
               label="Show policy FAIL"
               visible={role === "client"}
               disabled={!bundle || phase === "running"}
-              onClick={() => bundle && void runPolicyFailDemo(bundle, makeBackend(bundle))}
+              onClick={() => bundle && void runPolicyFailDemo(bundle)}
             />
             <RoleActionButton
               label="Fund milestone"
               visible={role === "client"}
               disabled={!state || phase === "running"}
-              onClick={() => bundle && state && void applyState(setMilestoneStatus(state, activeIndex, "funded"), null)}
+              onClick={() => void runManualFund()}
             />
             <RoleActionButton
               label="Submit proof"
               visible={role === "agent" || role === "provider"}
-              disabled={!state}
-              onClick={() => bundle && state && void applyState(setMilestoneStatus(state, activeIndex, "proof_submitted"), policyPass())}
+              disabled={!state || phase === "running"}
+              onClick={() => void runManualProof()}
             />
             <RoleActionButton
               label="Release (policy)"
               visible={role === "client"}
-              disabled={!policy?.passed}
-              onClick={() => {}}
+              disabled={!state || !policy?.passed || phase === "running"}
+              onClick={() => void runManualRelease()}
             />
             <RoleActionButton
               label="Open dispute"
               visible={role === "client" || role === "provider"}
-              disabled={!state}
-              onClick={() => bundle && state && void applyState(setMilestoneStatus(state, activeIndex, "disputed"), null)}
+              disabled={!state || phase === "running"}
+              onClick={() => void runManualDispute()}
             />
             <RoleActionButton
               label="Arbiter split"
               visible={role === "arbiter"}
-              disabled={!state}
-              onClick={() => bundle && state && void applyState(setMilestoneStatus(state, activeIndex, "resolved"), null)}
+              disabled={!state || phase === "running"}
+              onClick={() => void runManualResolve()}
+            />
+            <RoleActionButton
+              label="Show timeout refund"
+              visible={!!state}
+              disabled={phase === "running" || phase === "funding"}
+              onClick={() => bundle && void runTimeoutRefund(bundle)}
             />
           </div>
           <div className="rounded-lg border border-border bg-surface p-4">
@@ -298,15 +388,6 @@ export function DemoWorkspace({
               <p className="text-[13px] text-error" role="alert">
                 {error}
               </p>
-            )}
-            {phase === "done" && bundle && (
-              <button
-                type="button"
-                className="mt-3 w-full rounded-md border border-border py-2 text-[13px] font-semibold text-primary hover:bg-raised"
-                onClick={() => void runTimeoutRefund(bundle, makeBackend(bundle))}
-              >
-                Show timeout refund
-              </button>
             )}
             <p className="mt-3 text-[12px] text-muted">
               Demo keys live in sessionStorage (testnet only). No secrets are stored server-side.

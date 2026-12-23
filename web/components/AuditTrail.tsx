@@ -54,14 +54,31 @@ export function AuditTrail({
   verified?: boolean;
   verifiedLabel?: string;
 }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const count = events.length;
+
   return (
     <>
       <aside className="hidden h-full flex-col rounded-lg border border-border bg-surface lg:flex">
         <AuditTrailInner events={events} verified={verified} verifiedLabel={verifiedLabel} />
       </aside>
-      <div className="fixed inset-x-0 bottom-0 z-30 max-h-[45vh] overflow-hidden rounded-t-xl border border-border bg-surface shadow-2xl lg:hidden">
-        <div className="border-b border-border px-4 py-2 text-center text-[12px] text-muted">Audit trail</div>
-        <AuditTrailInner events={events} verified={verified} verifiedLabel={verifiedLabel} compact />
+      <div
+        className={`fixed inset-x-0 bottom-0 z-30 border border-border bg-surface shadow-2xl transition-[max-height] lg:hidden ${
+          mobileOpen ? "max-h-[45vh] rounded-t-xl" : "max-h-14 rounded-t-xl"
+        }`}
+      >
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-2 border-b border-border px-4 py-3 text-[13px] font-semibold text-primary"
+          onClick={() => setMobileOpen((o) => !o)}
+          aria-expanded={mobileOpen}
+        >
+          Audit trail ({count})
+          <span className="text-[12px] font-normal text-muted">{mobileOpen ? "▼" : "▲"}</span>
+        </button>
+        {mobileOpen && (
+          <AuditTrailInner events={events} verified={verified} verifiedLabel={verifiedLabel} compact />
+        )}
       </div>
     </>
   );
@@ -80,7 +97,7 @@ function AuditTrailInner({
 }) {
   return (
     <>
-      <div className="border-b border-border px-4 py-3">
+      <div className={`border-b border-border px-4 py-3 ${compact ? "hidden" : ""}`}>
         <h2 className="text-[15px] font-semibold text-primary">Audit trail</h2>
         {verified && (
           <p className="text-[12px] text-success" role="status">
@@ -88,7 +105,12 @@ function AuditTrailInner({
           </p>
         )}
       </div>
-      <ul className={`flex-1 overflow-y-auto px-4 ${compact ? "max-h-[36vh]" : "max-h-[480px]"}`}>
+      {compact && verified && (
+        <p className="border-b border-border px-4 py-2 text-[12px] text-success" role="status">
+          {verifiedLabel ?? "audit chain verified ✓ (simulated demo)"}
+        </p>
+      )}
+      <ul className={`overflow-y-auto px-4 ${compact ? "max-h-[32vh]" : "max-h-[480px] flex-1"}`}>
         {events.length === 0 ? (
           <li className="py-6 text-[13px] text-muted">Events appear here as the demo runs.</li>
         ) : (

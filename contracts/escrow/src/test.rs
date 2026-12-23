@@ -638,4 +638,9 @@ fn fund_requires_client_auth() {
     env.set_auths(&[]);
     let r = client.try_fund_milestone(&id, &0);
     assert!(r.is_err());
+    env.mock_all_auths();
+    client.fund_milestone(&id, &0);
+    let auths = env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, p.client);
 }

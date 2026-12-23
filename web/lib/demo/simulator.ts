@@ -1,6 +1,8 @@
 import {
   advanceAuditHead,
+  hexFromBytes,
   payloadAmount,
+  payloadSplit,
   verifyChainLinks,
   type ChainEventInput,
 } from "../audit/chain";
@@ -88,6 +90,9 @@ async function appendChainEvent(
       action: input.chainInput.action,
       agreementId: input.chainInput.agreementId,
       index: input.chainInput.index,
+      payloadHex: input.chainInput.payload?.length
+        ? hexFromBytes(input.chainInput.payload)
+        : undefined,
     },
   };
   return {
@@ -98,15 +103,25 @@ async function appendChainEvent(
   };
 }
 
+function payloadFromEvent(e: DemoState["events"][0]): Uint8Array | undefined {
+  const hex = e.chainInput?.payloadHex;
+  if (!hex) return undefined;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
 export async function verifyDemoAuditChain(state: DemoState): Promise<boolean> {
   if (state.events.length === 0) return false;
   const rows = state.events.map((e) => ({
     chainHash: e.chainHash,
     chainInput: {
       action: e.chainInput?.action ?? e.action,
-      agreementId: BigInt(state.agreementId),
+      agreementId: e.chainInput?.agreementId ?? BigInt(state.agreementId),
       index: e.chainInput?.index ?? e.milestoneIndex ?? 0,
-      payload: undefined,
+      payload: payloadFromEvent(e),
     },
   }));
   return verifyChainLinks(rows);
@@ -206,6 +221,9 @@ export async function recordDisputed(state: DemoState, index: number, txHash?: s
 }
 
 export async function recordResolved(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
+  const total = index === 0 ? 10n * STROOPS : 5n * STROOPS;
+  const providerAmt = (total * 6000n) / 10_000n;
+  const clientAmt = total - providerAmt;
   const s = setMilestoneStatus(state, index, "resolved");
   return appendChainEvent(s, {
     action: "resolved",
@@ -217,7 +235,7 @@ export async function recordResolved(state: DemoState, index: number, txHash?: s
       action: "resolved",
       agreementId: BigInt(s.agreementId),
       index,
-      payload: payloadAmount(6n * STROOPS),
+      payload: payloadSplit(providerAmt, clientAmt),
     },
   });
 }

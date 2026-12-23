@@ -58,7 +58,7 @@ export interface AgreementView {
 }
 
 export interface EscrowBackend {
-  readonly name: "soroban" | "claimable";
+  readonly name: "soroban" | "claimable" | "simulated";
   createDemoAgreement(input: {
     provider: string;
     client: string;

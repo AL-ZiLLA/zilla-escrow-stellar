@@ -30,12 +30,17 @@ function concatParts(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
+/** i128 big-endian (matches Rust `amount.to_be_bytes()` — value in low 8 bytes when it fits i64). */
 export function payloadAmount(amount: bigint): Uint8Array {
   const buf = new ArrayBuffer(16);
   const view = new DataView(buf);
-  view.setBigInt64(0, amount, false);
-  view.setBigInt64(8, 0n, false);
+  view.setBigInt64(0, 0n, false);
+  view.setBigInt64(8, amount, false);
   return new Uint8Array(buf);
+}
+
+export function payloadSplit(providerAmt: bigint, clientAmt: bigint): Uint8Array {
+  return concatParts([payloadAmount(providerAmt), payloadAmount(clientAmt)]);
 }
 
 export function payloadHash(hash32: Uint8Array): Uint8Array {
