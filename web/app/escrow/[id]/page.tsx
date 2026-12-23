@@ -3,8 +3,14 @@ import { notFound } from "next/navigation";
 import { AuditTrail } from "@/components/AuditTrail";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
 import type { AgreementView } from "@/lib/stellar/backend";
-import { resolveDemoAgreement } from "@/lib/demo/agreement-store";
+import {
+  getDemoSession,
+  resolveDemoAgreement,
+  resolveDemoAuditEvents,
+} from "@/lib/demo/agreement-store";
+import { verifyDemoAuditChain } from "@/lib/demo/simulator";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
+import type { AuditEvent } from "@/lib/stellar/backend";
 
 async function loadAgreement(id: string): Promise<AgreementView | null> {
   const contractId = process.env.NEXT_PUBLIC_CONTRACT_ID;
@@ -12,9 +18,7 @@ async function loadAgreement(id: string): Promise<AgreementView | null> {
     const onChain = await fetchAgreementFromChain(contractId, id);
     if (onChain) return onChain;
   }
-  const inMemory = resolveDemoAgreement(id);
-  if (inMemory) return inMemory;
-  return null;
+  return resolveDemoAgreement(id);
 }
 
 export default async function EscrowReadOnlyPage({
@@ -25,6 +29,23 @@ export default async function EscrowReadOnlyPage({
   const { id } = await params;
   const agreement = await loadAgreement(id);
   if (!agreement) notFound();
+
+  const session = getDemoSession(id);
+  const events: AuditEvent[] = session?.events ?? resolveDemoAuditEvents(id);
+  const chainVerified =
+    events.length > 0 &&
+    (await verifyDemoAuditChain({
+      agreementId: id,
+      agreement,
+      events,
+      auditHead: agreement.auditHead ?? "0".repeat(64),
+      activeStep: 0,
+      activeMilestone: 0,
+      role: "client",
+      policy: null,
+      liveChain: false,
+      scopeHashHex: "",
+    }));
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
@@ -50,7 +71,11 @@ export default async function EscrowReadOnlyPage({
           <MilestoneStepper agreement={agreement} activeIndex={0} />
         </div>
       </div>
-      <AuditTrail events={[]} verified={false} />
+      <AuditTrail
+        events={events}
+        verified={chainVerified}
+        verifiedLabel="audit chain verified ✓ (simulated SHA-256 demo)"
+      />
     </div>
   );
 }

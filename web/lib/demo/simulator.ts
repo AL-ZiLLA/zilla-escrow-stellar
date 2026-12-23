@@ -6,7 +6,12 @@ import {
   verifyChainLinks,
   type ChainEventInput,
 } from "../audit/chain";
-import type { AgreementView, AuditEvent, MilestoneStatus, PolicyCheck } from "../stellar/backend";
+import type {
+  AgreementView,
+  AuditEvent,
+  MilestoneStatus,
+  PolicyCheck,
+} from "../stellar/backend";
 
 export interface DemoState {
   agreementId: string;
@@ -88,7 +93,6 @@ async function appendChainEvent(
     chainHash,
     chainInput: {
       action: input.chainInput.action,
-      agreementId: input.chainInput.agreementId,
       index: input.chainInput.index,
       payloadHex: input.chainInput.payload?.length
         ? hexFromBytes(input.chainInput.payload)
@@ -240,8 +244,25 @@ export async function recordResolved(state: DemoState, index: number, txHash?: s
   });
 }
 
+function milestoneAmountStroops(state: DemoState, index: number): bigint {
+  const xlm = parseFloat(state.agreement.milestones[index]!.amount);
+  return BigInt(Math.round(xlm * Number(STROOPS)));
+}
+
+export function appendClaimableFallbackNote(state: DemoState): DemoState {
+  const event: AuditEvent = {
+    id: String(state.events.length + 1),
+    at: new Date().toISOString(),
+    action: "fallback_note",
+    detail:
+      "Dispute arbitration requires Soroban contract mode — skipped in claimable fallback",
+    simulated: true,
+  };
+  return { ...state, events: [event, ...state.events] };
+}
+
 export async function recordRefunded(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
-  const amount = 2n * STROOPS;
+  const amount = milestoneAmountStroops(state, index);
   const s = setMilestoneStatus(state, index, "refunded");
   return appendChainEvent(s, {
     action: "refunded",

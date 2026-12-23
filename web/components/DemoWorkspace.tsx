@@ -14,6 +14,7 @@ import {
   createInitialDemoState,
   policyFailMissingProof,
   policyPass,
+  appendClaimableFallbackNote,
   recordAccepted,
   recordCreated,
   recordDisputed,
@@ -75,12 +76,12 @@ export function DemoWorkspace({
     [backendMode],
   );
 
-  const syncAgreementView = useCallback(async (agreement: DemoState["agreement"]) => {
+  const syncAgreementView = useCallback(async (s: DemoState) => {
     try {
       await fetch("/api/demo/agreement", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(agreement),
+        body: JSON.stringify({ agreement: s.agreement, events: s.events }),
       });
     } catch {
       /* demo sync best-effort */
@@ -91,7 +92,7 @@ export function DemoWorkspace({
     async (s: DemoState, p: PolicyCheck | null) => {
       setState(s);
       if (p) setPolicy(p);
-      void syncAgreementView(s.agreement);
+      await syncAgreementView(s);
       const ok = await verifyDemoAuditChain(s);
       setChainVerified(ok);
     },
@@ -142,6 +143,13 @@ export function DemoWorkspace({
       const f2 = await backend.fundMilestone(created.agreementId, 1);
       s = await recordFunded(s, 1, f2.txHash);
       await applyState(s, null);
+
+      if (backend.name === "claimable") {
+        s = appendClaimableFallbackNote(s);
+        await applyState(s, null);
+        setPhase("done");
+        return;
+      }
 
       const disp = await backend.openDispute(created.agreementId, 1, proof);
       s = await recordDisputed(s, 1, disp.txHash);

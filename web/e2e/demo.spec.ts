@@ -12,6 +12,7 @@ test("default demo completes with verified audit chain", async ({ page }) => {
   await page.getByRole("button", { name: /One-click demo|Retry demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
   await expect(page.getByText(/audit chain verified/i)).toBeVisible();
+  await expect(page.getByText(/Simulated demo — not on-chain/i).first()).toBeVisible();
   await expect(page.getByText(/NEXT_PUBLIC_CONTRACT_ID is not configured/i)).toHaveCount(0);
 });
 
@@ -31,9 +32,25 @@ test("policy FAIL demo disables release", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Release \(policy\)/i })).toBeDisabled();
 });
 
-test("escrow read-only serves demo agreement id 1", async ({ page }) => {
+test("escrow read-only reflects demo session", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await page.goto("/demo");
+  await page.getByRole("button", { name: /One-click demo|Retry demo/i }).click();
+  await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
+  const res = await request.get("/api/agreement/1");
+  expect(res.ok()).toBeTruthy();
+  const agreement = (await res.json()) as {
+    provider: string;
+    milestones: Array<{ status: string }>;
+  };
+  expect(agreement.provider).toMatch(/^G[A-Z0-9]{55}$/);
+  expect(agreement.provider).not.toContain("PLACEHOLDER");
+  expect(agreement.milestones.some((m) => m.status === "released")).toBeTruthy();
   await page.goto("/escrow/1");
   await expect(page.getByRole("heading", { name: /Agreement #1/i })).toBeVisible();
+  await expect(page.getByText(agreement.provider)).toBeVisible();
+  await expect(page.getByText(/released/i).first()).toBeVisible();
+  await expect(page.getByText(/Simulated demo — not on-chain/i).first()).toBeVisible();
 });
 
 test("health endpoint reports testnet", async ({ request }) => {

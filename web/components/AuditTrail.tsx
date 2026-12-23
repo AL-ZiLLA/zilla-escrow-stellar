@@ -33,7 +33,9 @@ export function AuditEventRow({ event }: { event: AuditEvent }) {
             <p className="text-[12px] text-muted">Milestone {event.milestoneIndex + 1}</p>
           )}
         </div>
-        {event.txHash && <TxLink hash={event.txHash} simulated={event.simulated} />}
+        {(event.simulated || event.txHash) && (
+          <TxLink hash={event.txHash ?? ""} simulated={event.simulated ?? !event.txHash} />
+        )}
       </div>
       {event.chainHash && (
         <p className="mt-1 font-mono text-[11px] text-muted">

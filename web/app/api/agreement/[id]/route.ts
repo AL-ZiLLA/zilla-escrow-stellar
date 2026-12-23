@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveDemoAgreement } from "@/lib/demo/agreement-store";
+import { getDemoSession, resolveDemoAgreement } from "@/lib/demo/agreement-store";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 
 export async function GET(
@@ -13,6 +13,10 @@ export async function GET(
     if (agreement) {
       return NextResponse.json(agreement);
     }
+  }
+  const session = getDemoSession(id);
+  if (session) {
+    return NextResponse.json(session.agreement);
   }
   const demo = resolveDemoAgreement(id);
   if (demo) {
