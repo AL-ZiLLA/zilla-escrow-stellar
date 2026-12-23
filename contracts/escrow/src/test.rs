@@ -2,8 +2,8 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger, LedgerInfo},
-    token::{StellarAssetClient, TokenClient},
+    testutils::{Address as _, Ledger},
+    token::StellarAssetClient,
     Address, BytesN, Env, Vec,
 };
 use types::Status;
@@ -20,6 +20,7 @@ fn mint(env: &Env, token: &Address, to: &Address, amount: i128) {
     stellar.mint(to, &amount);
 }
 
+#[allow(dead_code)]
 struct Parties {
     admin: Address,
     provider: Address,
@@ -29,7 +30,7 @@ struct Parties {
     token: Address,
 }
 
-fn setup_contract(env: &Env) -> (EscrowContractClient, Parties) {
+fn setup_contract(env: &Env) -> (EscrowContractClient<'_>, Parties) {
     let contract_id = env.register(EscrowContract, ());
     let client = EscrowContractClient::new(env, &contract_id);
 
@@ -38,7 +39,7 @@ fn setup_contract(env: &Env) -> (EscrowContractClient, Parties) {
     let client_addr = Address::generate(env);
     let agent = Address::generate(env);
     let arbiter = Address::generate(env);
-    let (token, token_admin) = setup_token(env);
+    let (token, _token_admin) = setup_token(env);
 
     env.mock_all_auths();
     client.initialize(&admin);
@@ -56,6 +57,12 @@ fn setup_contract(env: &Env) -> (EscrowContractClient, Parties) {
             token,
         },
     )
+}
+
+fn set_ledger_sequence(env: &Env, sequence: u32) {
+    let mut info = env.ledger().get();
+    info.sequence_number = sequence;
+    env.ledger().set(info);
 }
 
 fn scope_hash(env: &Env, n: u8) -> BytesN<32> {
@@ -104,10 +111,7 @@ fn not_initialized_errors() {
 #[test]
 fn happy_path_release() {
     let env = Env::default();
-    env.ledger().set(LedgerInfo {
-        sequence_number: 100,
-        ..Default::default()
-    });
+    set_ledger_sequence(&env, 100);
     let (client, p) = setup_contract(&env);
     let scope = scope_hash(&env, 1);
     let proof = scope_hash(&env, 9);
@@ -228,10 +232,7 @@ fn double_release_fails() {
 #[test]
 fn refund_before_due_fails() {
     let env = Env::default();
-    env.ledger().set(LedgerInfo {
-        sequence_number: 100,
-        ..Default::default()
-    });
+    set_ledger_sequence(&env, 100);
     let (client, p) = setup_contract(&env);
     let scope = scope_hash(&env, 1);
     let id = client.create_agreement(
@@ -253,10 +254,7 @@ fn refund_before_due_fails() {
 #[test]
 fn refund_after_due() {
     let env = Env::default();
-    env.ledger().set(LedgerInfo {
-        sequence_number: 250,
-        ..Default::default()
-    });
+    set_ledger_sequence(&env, 250);
     let (client, p) = setup_contract(&env);
     let scope = scope_hash(&env, 1);
     let id = client.create_agreement(
@@ -468,10 +466,7 @@ fn invalid_amount_zero() {
 #[test]
 fn refund_wrong_party() {
     let env = Env::default();
-    env.ledger().set(LedgerInfo {
-        sequence_number: 250,
-        ..Default::default()
-    });
+    set_ledger_sequence(&env, 250);
     let (client, p) = setup_contract(&env);
     let scope = scope_hash(&env, 1);
     let id = client.create_agreement(
