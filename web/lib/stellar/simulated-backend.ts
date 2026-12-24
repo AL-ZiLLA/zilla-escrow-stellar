@@ -1,10 +1,9 @@
+import { newDemoAgreementId } from "@/lib/demo/agreement-id";
 import type { AgreementView, EscrowBackend, PolicyCheck } from "./backend";
 
 /** Local scripted demo — no Soroban writes; rows labeled simulated in the UI. */
 export class SimulatedBackend implements EscrowBackend {
   readonly name = "simulated" as const;
-
-  private agreementId = "1";
 
   async createDemoAgreement(input: {
     provider: string;
@@ -16,8 +15,7 @@ export class SimulatedBackend implements EscrowBackend {
     dueLedgers: number[];
   }): Promise<{ agreementId: string; txHash?: string }> {
     void input;
-    this.agreementId = "1";
-    return { agreementId: this.agreementId };
+    return { agreementId: newDemoAgreementId() };
   }
 
   async acceptAgreement(): Promise<{ txHash?: string }> {

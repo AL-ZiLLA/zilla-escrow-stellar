@@ -11,6 +11,22 @@ import {
 } from "@stellar/stellar-sdk";
 import { getNetworkPassphrase, NETWORK_CONFIG } from "./network";
 
+export async function fetchCurrentLedger(): Promise<number> {
+  const server = new rpc.Server(NETWORK_CONFIG.testnet.rpcUrl);
+  const latest = await server.getLatestLedger();
+  return latest.sequence;
+}
+
+export async function waitForLedgerPastDue(dueLedger: number, maxWaitMs = 120_000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < maxWaitMs) {
+    const seq = await fetchCurrentLedger();
+    if (seq > dueLedger) return;
+    await new Promise((r) => setTimeout(r, 5_000));
+  }
+  throw new Error(`Testnet ledger did not pass due ${dueLedger} within ${maxWaitMs}ms`);
+}
+
 export async function rpcAvailable(): Promise<boolean> {
   try {
     const server = new rpc.Server(NETWORK_CONFIG.testnet.rpcUrl);

@@ -37,7 +37,9 @@ test("escrow read-only reflects demo session", async ({ page, request }) => {
   await page.goto("/demo");
   await page.getByRole("button", { name: /One-click demo|Retry demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
-  const res = await request.get("/api/agreement/1");
+  const agreementId = await page.getByTestId("agreement-id").textContent();
+  expect(agreementId).toMatch(/^\d+$/);
+  const res = await request.get(`/api/agreement/${agreementId}`);
   expect(res.ok()).toBeTruthy();
   const agreement = (await res.json()) as {
     provider: string;
@@ -46,8 +48,8 @@ test("escrow read-only reflects demo session", async ({ page, request }) => {
   expect(agreement.provider).toMatch(/^G[A-Z0-9]{55}$/);
   expect(agreement.provider).not.toContain("PLACEHOLDER");
   expect(agreement.milestones.some((m) => m.status === "released")).toBeTruthy();
-  await page.goto("/escrow/1");
-  await expect(page.getByRole("heading", { name: /Agreement #1/i })).toBeVisible();
+  await page.goto(`/escrow/${agreementId}`);
+  await expect(page.getByRole("heading", { name: new RegExp(`Agreement #${agreementId}`) })).toBeVisible();
   await expect(page.getByText(agreement.provider)).toBeVisible();
   await expect(page.getByText(/released/i).first()).toBeVisible();
   await expect(page.getByText(/Simulated demo — not on-chain/i).first()).toBeVisible();

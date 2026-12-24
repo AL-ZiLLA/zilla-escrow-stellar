@@ -12,6 +12,8 @@ import { ClaimableBackend } from "@/lib/stellar/claimable";
 import { SimulatedBackend } from "@/lib/stellar/simulated-backend";
 import {
   createInitialDemoState,
+  withAgreementId,
+  withMilestoneDueLedgers,
   policyFailMissingProof,
   policyPass,
   appendClaimableFallbackNote,
@@ -33,6 +35,7 @@ import {
   SorobanBackend,
   sorobanReachable,
 } from "@/lib/stellar/soroban-backend";
+import { waitForLedgerPastDue } from "@/lib/stellar/invoke";
 import { FallbackNotice } from "./FallbackNotice";
 import { MilestoneStepper } from "./MilestoneStepper";
 import { PolicyGatePanel } from "./PolicyGatePanel";
@@ -117,6 +120,10 @@ export function DemoWorkspace({
         dueLedgers: [500_000, 510_000],
       });
       setAgreementId(created.agreementId);
+      s = withAgreementId(s, created.agreementId);
+      if ("dueLedgers" in created && Array.isArray(created.dueLedgers)) {
+        s = withMilestoneDueLedgers(s, created.dueLedgers);
+      }
       s = await recordCreated(s, created.txHash);
       await applyState(s, null);
 
@@ -177,7 +184,7 @@ export function DemoWorkspace({
   const runTimeoutRefund = useCallback(
     async (keys: DemoKeyBundle) => {
       const backend = await resolveBackend(keys);
-      const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? createInitialDemoState(keys).agreementId;
       let s = state ?? createInitialDemoState(keys);
       const idx = 1;
       const st = s.agreement.milestones[idx]!.status;
@@ -190,6 +197,10 @@ export function DemoWorkspace({
         const f = await backend.fundMilestone(id, idx);
         s = await recordFunded(s, idx, f.txHash);
       }
+      const due = s.agreement.milestones[idx]!.dueLedger;
+      if (backend.name === "soroban") {
+        await waitForLedgerPastDue(due);
+      }
       const ref = await backend.refundMilestone(id, idx);
       s = await recordRefunded(s, idx, ref.txHash);
       await applyState(s, null);
@@ -200,7 +211,7 @@ export function DemoWorkspace({
   const runManualFund = useCallback(async () => {
     if (!bundle || !state) return;
     const backend = await resolveBackend(bundle);
-    const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? "1";
     let s = state;
     const m = s.agreement.milestones[activeIndex]!;
     if (m.status === "created") {
@@ -215,7 +226,7 @@ export function DemoWorkspace({
   const runManualProof = useCallback(async () => {
     if (!bundle || !state) return;
     const backend = await resolveBackend(bundle);
-    const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? "1";
     const proof = Array.from(proofHashDemo(activeIndex + 1))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
@@ -228,7 +239,7 @@ export function DemoWorkspace({
   const runManualRelease = useCallback(async () => {
     if (!bundle || !state || !policy?.passed) return;
     const backend = await resolveBackend(bundle);
-    const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? "1";
     const rel = await backend.releaseMilestone(id, activeIndex);
     const s = await recordReleased(state, activeIndex, rel.txHash);
     await applyState(s, policy);
@@ -237,7 +248,7 @@ export function DemoWorkspace({
   const runManualDispute = useCallback(async () => {
     if (!bundle || !state) return;
     const backend = await resolveBackend(bundle);
-    const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? "1";
     const proof = Array.from(proofHashDemo(activeIndex + 1))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
@@ -249,7 +260,7 @@ export function DemoWorkspace({
   const runManualResolve = useCallback(async () => {
     if (!bundle || !state) return;
     const backend = await resolveBackend(bundle);
-    const id = agreementId ?? "1";
+      const id = agreementId ?? state?.agreementId ?? "1";
     const res = await backend.resolveDispute(id, activeIndex, 6000);
     const s = await recordResolved(state, activeIndex, res.txHash);
     await applyState(s, null);
@@ -300,6 +311,11 @@ export function DemoWorkspace({
       <div className="grid gap-4 lg:grid-cols-[280px_1fr_360px]">
         <section aria-label="Agreement and milestones" className="space-y-4">
           <h1 className="text-[18px] font-semibold text-primary">Agreement & milestones</h1>
+          {agreementId && (
+            <span data-testid="agreement-id" className="sr-only">
+              {agreementId}
+            </span>
+          )}
           {state ? (
             <MilestoneStepper agreement={state.agreement} activeIndex={activeIndex} />
           ) : (

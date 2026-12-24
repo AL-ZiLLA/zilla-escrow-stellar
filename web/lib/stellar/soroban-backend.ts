@@ -4,6 +4,7 @@ import {
   addressVal,
   bytes32Val,
   i128VecVal,
+  fetchCurrentLedger,
   invokeContract,
   rpcAvailable,
   simulateContract,
@@ -52,9 +53,19 @@ export class SorobanBackend implements EscrowBackend {
     return this.keys.secrets[role];
   }
 
-  async createDemoAgreement(): Promise<{ agreementId: string; txHash?: string }> {
+  async createDemoAgreement(
+    input: Parameters<EscrowBackend["createDemoAgreement"]>[0],
+  ): Promise<{ agreementId: string; txHash?: string; dueLedgers: number[] }> {
     const amounts = [10n * STROOPS, 5n * STROOPS];
-    const dues = [999_999_999, 999_999_999];
+    const refundOffset = Number(
+      process.env.NEXT_PUBLIC_DEMO_REFUND_DUE_LEDGER_OFFSET ?? "3",
+    );
+    const seq = await fetchCurrentLedger();
+    const dues = [
+      seq + 1_000_000,
+      seq + refundOffset,
+    ];
+    void input.dueLedgers;
     const { txHash, result } = await invokeContract<bigint>({
       contractId: this.contract(),
       method: "create_agreement",
@@ -70,7 +81,7 @@ export class SorobanBackend implements EscrowBackend {
       ],
       signerSecret: this.secret("provider"),
     });
-    return { agreementId: String(result ?? 1), txHash };
+    return { agreementId: String(result ?? 1), txHash, dueLedgers: dues };
   }
 
   async acceptAgreement(id: string, _client: string, scopeHash: string): Promise<{ txHash?: string }> {

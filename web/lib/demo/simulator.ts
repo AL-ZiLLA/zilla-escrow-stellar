@@ -6,12 +6,15 @@ import {
   verifyChainLinks,
   type ChainEventInput,
 } from "../audit/chain";
+import { newDemoAgreementId } from "./agreement-id";
 import type {
   AgreementView,
   AuditEvent,
   MilestoneStatus,
   PolicyCheck,
 } from "../stellar/backend";
+
+export { newDemoAgreementId } from "./agreement-id";
 
 export interface DemoState {
   agreementId: string;
@@ -28,13 +31,28 @@ export interface DemoState {
 
 const STROOPS = 10_000_000n;
 
+export function withAgreementId(state: DemoState, id: string): DemoState {
+  return {
+    ...state,
+    agreementId: id,
+    agreement: { ...state.agreement, id },
+  };
+}
+
+export function withMilestoneDueLedgers(state: DemoState, dues: number[]): DemoState {
+  const milestones = state.agreement.milestones.map((m, i) =>
+    dues[i] !== undefined ? { ...m, dueLedger: dues[i]! } : m,
+  );
+  return { ...state, agreement: { ...state.agreement, milestones } };
+}
+
 export function createInitialDemoState(bundle: {
   provider: string;
   client: string;
   agent: string;
   arbiter: string;
 }): DemoState {
-  const agreementId = "1";
+  const agreementId = newDemoAgreementId();
   const scopeHashHex = "ab".repeat(32);
   const agreement: AgreementView = {
     id: agreementId,

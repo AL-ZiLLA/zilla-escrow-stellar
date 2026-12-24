@@ -21,7 +21,7 @@ export default function VerifyPage() {
                 {deployment.contractId}
               </a>
             ) : (
-              "Pending testnet deploy (Dec 25 target)"
+              "Pending — run ./scripts/deploy-testnet.sh and set NEXT_PUBLIC_CONTRACT_ID"
             )}
           </dd>
         </div>

@@ -38,12 +38,22 @@ flowchart LR
   API --> Friendbot["Friendbot fund"]
 ```
 
+## Demo modes (judges)
+
+| Mode | When | What you see |
+|------|------|----------------|
+| **Simulated (default)** | `NEXT_PUBLIC_CONTRACT_ID` unset in `web/.env.local` | Full 2-click judge flow completes offline: SHA-256 audit chain, policy gate, role buttons. Rows show **“Simulated demo — not on-chain”** — no explorer links. |
+| **Live Soroban testnet** | `NEXT_PUBLIC_CONTRACT_ID` + `NEXT_PUBLIC_XLM_SAC_ADDRESS` set (from `deployments/testnet.json`) | Same UI; writes invoke the deployed contract. Real tx hashes link to **Stellar Expert**. Milestone 2 uses a **short due-ledger offset** (`NEXT_PUBLIC_DEMO_REFUND_DUE_LEDGER_OFFSET`, default `3`) so timeout refund can be verified on-chain after a few ledgers. |
+| **Claimable fallback** | `NEXT_PUBLIC_ESCROW_BACKEND=claimable` | Scripted fallback only; dispute arbitration is skipped with a labeled audit note. |
+
+You can judge immediately in simulated mode, then flip env vars and redeploy to verify the same flow on-chain.
+
 ## Demo script (judges)
 
 1. `cd web && npm ci && cp .env.example .env.local && npm run dev`
-2. Open `/demo?run=auto` — Friendbot funds four ephemeral roles, runs create → accept → fund → proof → policy → release → dispute → split.
+2. Open `/demo?run=auto` — Friendbot funds four ephemeral roles, runs create → accept → fund → proof → policy → release → dispute → split (or claimable skip).
 3. Audit rows link to **Stellar Expert** only when a real testnet hash exists; otherwise **“Simulated demo — not on-chain”**.
-4. `/verify` lists contract ID, WASM hash, deploy tx from `deployments/testnet.json`.
+4. `/verify` lists contract ID, WASM hash, deploy tx from `deployments/testnet.json` (when deployed).
 
 ## Network (locked)
 

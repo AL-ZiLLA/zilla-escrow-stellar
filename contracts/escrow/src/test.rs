@@ -256,6 +256,35 @@ fn refund_before_due_fails() {
 }
 
 #[test]
+fn refund_m2_after_short_due_offset() {
+    let env = Env::default();
+    set_ledger_sequence(&env, 200);
+    let (client, p) = setup_contract(&env);
+    let scope = scope_hash(&env, 1);
+    let proof = scope_hash(&env, 8);
+    let id = client.create_agreement(
+        &p.provider,
+        &p.client,
+        &p.agent,
+        &p.arbiter,
+        &p.token,
+        &scope,
+        &amounts(&env, &[1000, 2000]),
+        &due_ledgers(&env, &[250, 203]),
+    );
+    client.accept_agreement(&id, &p.client, &scope);
+    client.fund_milestone(&id, &0);
+    client.submit_proof(&id, &0, &proof, &p.agent);
+    client.release_milestone(&id, &0);
+    client.fund_milestone(&id, &1);
+    set_ledger_sequence(&env, 204);
+    client.refund_milestone(&id, &1, &p.client);
+    let ag = client.get_agreement(&id);
+    assert_eq!(ag.milestones.get(1).unwrap().status, Status::Refunded);
+    assert_eq!(balance(&env, &p.token, &p.client), 9_999_000);
+}
+
+#[test]
 fn refund_after_due() {
     let env = Env::default();
     set_ledger_sequence(&env, 250);
