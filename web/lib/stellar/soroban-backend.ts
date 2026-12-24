@@ -57,14 +57,13 @@ export class SorobanBackend implements EscrowBackend {
     input: Parameters<EscrowBackend["createDemoAgreement"]>[0],
   ): Promise<{ agreementId: string; txHash?: string; dueLedgers: number[] }> {
     const amounts = [10n * STROOPS, 5n * STROOPS];
-    const refundOffset = Number(
-      process.env.NEXT_PUBLIC_DEMO_REFUND_DUE_LEDGER_OFFSET ?? "3",
-    );
+    const profile = input.dueProfile ?? "standard";
     const seq = await fetchCurrentLedger();
-    const dues = [
-      seq + 1_000_000,
-      seq + refundOffset,
-    ];
+    const timeoutHeadroom = Number(process.env.NEXT_PUBLIC_TIMEOUT_SETUP_HEADROOM ?? "45");
+    const dues =
+      profile === "timeout"
+        ? [seq + 1_000_000, seq + timeoutHeadroom]
+        : [seq + 1_000_000, seq + 1_000_000];
     void input.dueLedgers;
     const { txHash, result } = await invokeContract<bigint>({
       contractId: this.contract(),

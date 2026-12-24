@@ -1,4 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import testnet from "./lib/deployments/testnet.json" assert { type: "json" };
+
+const contractId = process.env.NEXT_PUBLIC_CONTRACT_ID || testnet.contractId || "";
+const xlmSac = process.env.NEXT_PUBLIC_XLM_SAC_ADDRESS || testnet.nativeXlmSac || "";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -15,6 +19,11 @@ export default defineConfig({
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_CONTRACT_ID: contractId,
+      NEXT_PUBLIC_XLM_SAC_ADDRESS: xlmSac,
+    },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });
