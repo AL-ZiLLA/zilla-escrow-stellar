@@ -55,6 +55,8 @@ export interface AgreementView {
     proofHash?: string;
   }>;
   auditHead?: string;
+  /** On-chain event counter from Soroban agreement storage */
+  eventSeq?: number;
 }
 
 export interface EscrowBackend {
@@ -67,7 +69,7 @@ export interface EscrowBackend {
     scopeHash: string;
     amounts: string[];
     dueLedgers: number[];
-  }): Promise<{ agreementId: string; txHash?: string }>;
+  }): Promise<{ agreementId: string; txHash?: string; dueLedgers?: number[] }>;
   acceptAgreement(id: string, client: string, scopeHash: string): Promise<{ txHash?: string }>;
   fundMilestone(id: string, index: number): Promise<{ txHash?: string }>;
   submitProof(id: string, index: number, proofHash: string): Promise<{ txHash?: string }>;
