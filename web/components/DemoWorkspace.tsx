@@ -183,27 +183,68 @@ export function DemoWorkspace({
 
   const runTimeoutRefund = useCallback(
     async (keys: DemoKeyBundle) => {
-      const backend = await resolveBackend(keys);
-      const id = agreementId ?? state?.agreementId ?? createInitialDemoState(keys).agreementId;
-      let s = state ?? createInitialDemoState(keys);
-      const idx = 1;
-      const st = s.agreement.milestones[idx]!.status;
-      if (st === "resolved" || st === "released" || st === "refunded" || st === "disputed") {
-        s = setMilestoneStatus(s, idx, "funded");
+      setError(null);
+      try {
+        const backend = await resolveBackend(keys);
+        const idx = 1;
+        let s = state ?? createInitialDemoState(keys);
+
+        if (backend.name === "soroban") {
+          const created = await backend.createDemoAgreement({
+            provider: keys.provider,
+            client: keys.client,
+            agent: keys.agent,
+            arbiter: keys.arbiter,
+            scopeHash: scopeHex,
+            amounts: ["10", "5"],
+            dueLedgers: [500_000, 510_000],
+          });
+          setAgreementId(created.agreementId);
+          s = withAgreementId(createInitialDemoState(keys), created.agreementId);
+          if ("dueLedgers" in created && Array.isArray(created.dueLedgers)) {
+            s = withMilestoneDueLedgers(s, created.dueLedgers);
+          }
+          s = await recordCreated(s, created.txHash);
+          const acc = await backend.acceptAgreement(created.agreementId, keys.client, scopeHex);
+          s = await recordAccepted(s, acc.txHash);
+          const f0 = await backend.fundMilestone(created.agreementId, 0);
+          s = await recordFunded(s, 0, f0.txHash);
+          const proofM0 = Array.from(proofHashDemo(1))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+          const pr0 = await backend.submitProof(created.agreementId, 0, proofM0);
+          s = await recordProof(s, 0, pr0.txHash);
+          const rel0 = await backend.releaseMilestone(created.agreementId, 0);
+          s = await recordReleased(s, 0, rel0.txHash);
+          const f1 = await backend.fundMilestone(created.agreementId, idx);
+          s = await recordFunded(s, idx, f1.txHash);
+          const due =
+            created.dueLedgers?.[idx] ?? s.agreement.milestones[idx]!.dueLedger;
+          await waitForLedgerPastDue(due);
+          const ref = await backend.refundMilestone(created.agreementId, idx);
+          s = await recordRefunded(s, idx, ref.txHash);
+          await applyState(s, null);
+          return;
+        }
+
+        const id = agreementId ?? s.agreementId;
+        const st = s.agreement.milestones[idx]!.status;
+        if (st === "resolved" || st === "released" || st === "refunded" || st === "disputed") {
+          s = setMilestoneStatus(s, idx, "funded");
+        }
+        if (s.agreement.milestones[idx]!.status === "created") {
+          const acc = await backend.acceptAgreement(id, keys.client, scopeHex);
+          s = await recordAccepted(s, acc.txHash);
+          const f = await backend.fundMilestone(id, idx);
+          s = await recordFunded(s, idx, f.txHash);
+        }
+        const ref = await backend.refundMilestone(id, idx);
+        s = await recordRefunded(s, idx, ref.txHash);
+        await applyState(s, null);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Timeout refund failed";
+        setError(msg);
       }
-      if (s.agreement.milestones[idx]!.status === "created") {
-        const acc = await backend.acceptAgreement(id, keys.client, scopeHex);
-        s = await recordAccepted(s, acc.txHash);
-        const f = await backend.fundMilestone(id, idx);
-        s = await recordFunded(s, idx, f.txHash);
-      }
-      const due = s.agreement.milestones[idx]!.dueLedger;
-      if (backend.name === "soroban") {
-        await waitForLedgerPastDue(due);
-      }
-      const ref = await backend.refundMilestone(id, idx);
-      s = await recordRefunded(s, idx, ref.txHash);
-      await applyState(s, null);
     },
     [agreementId, applyState, resolveBackend, scopeHex, state],
   );
@@ -374,7 +415,9 @@ export function DemoWorkspace({
               label="Show timeout refund"
               visible={!!state}
               disabled={phase === "running" || phase === "funding"}
-              onClick={() => bundle && void runTimeoutRefund(bundle)}
+              onClick={() => {
+                if (bundle) void runTimeoutRefund(bundle);
+              }}
             />
           </div>
           <div className="rounded-lg border border-border bg-surface p-4">

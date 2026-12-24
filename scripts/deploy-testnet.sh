@@ -7,7 +7,7 @@ export STELLAR_NETWORK=testnet
 export STELLAR_SOROBAN_RPC_URL="${STELLAR_SOROBAN_RPC_URL:-https://soroban-testnet.stellar.org}"
 
 if ! stellar keys address deployer >/dev/null 2>&1; then
-  stellar keys generate --global deployer --network testnet --fund
+  stellar keys generate deployer --network testnet --fund
 else
   DEPLOYER_ADDR="$(stellar keys address deployer)"
   curl -sSf "https://friendbot.stellar.org?addr=${DEPLOYER_ADDR}" >/dev/null || true

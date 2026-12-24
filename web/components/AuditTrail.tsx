@@ -51,10 +51,12 @@ export function AuditTrail({
   events,
   verified,
   verifiedLabel,
+  onChainAudit,
 }: {
   events: AuditEvent[];
   verified?: boolean;
   verifiedLabel?: string;
+  onChainAudit?: { eventSeq: number; auditHead: string };
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const count = events.length;
@@ -62,7 +64,12 @@ export function AuditTrail({
   return (
     <>
       <aside className="hidden h-full flex-col rounded-lg border border-border bg-surface lg:flex">
-        <AuditTrailInner events={events} verified={verified} verifiedLabel={verifiedLabel} />
+        <AuditTrailInner
+          events={events}
+          verified={verified}
+          verifiedLabel={verifiedLabel}
+          onChainAudit={onChainAudit}
+        />
       </aside>
       <div
         className={`fixed inset-x-0 bottom-0 z-30 border border-border bg-surface shadow-2xl transition-[max-height] lg:hidden ${
@@ -79,7 +86,13 @@ export function AuditTrail({
           <span className="text-[12px] font-normal text-muted">{mobileOpen ? "▼" : "▲"}</span>
         </button>
         {mobileOpen && (
-          <AuditTrailInner events={events} verified={verified} verifiedLabel={verifiedLabel} compact />
+          <AuditTrailInner
+            events={events}
+            verified={verified}
+            verifiedLabel={verifiedLabel}
+            onChainAudit={onChainAudit}
+            compact
+          />
         )}
       </div>
     </>
@@ -90,11 +103,13 @@ function AuditTrailInner({
   events,
   verified,
   verifiedLabel,
+  onChainAudit,
   compact,
 }: {
   events: AuditEvent[];
   verified?: boolean;
   verifiedLabel?: string;
+  onChainAudit?: { eventSeq: number; auditHead: string };
   compact?: boolean;
 }) {
   return (
@@ -113,7 +128,20 @@ function AuditTrailInner({
         </p>
       )}
       <ul className={`overflow-y-auto px-4 ${compact ? "max-h-[32vh]" : "max-h-[480px] flex-1"}`}>
-        {events.length === 0 ? (
+        {events.length === 0 && onChainAudit ? (
+          <li className="py-6 text-[13px] text-secondary">
+            <p className="font-semibold text-primary">On-chain audit state</p>
+            <p className="mt-2 text-muted">
+              {onChainAudit.eventSeq} events committed on Soroban testnet.
+            </p>
+            <p className="mt-2 font-mono text-[11px] text-muted">
+              head {truncateHash(onChainAudit.auditHead, 10, 10)}
+            </p>
+            <p className="mt-2 text-[12px] text-muted">
+              Run the demo workspace to mirror this agreement with a simulated audit chain in-session.
+            </p>
+          </li>
+        ) : events.length === 0 ? (
           <li className="py-6 text-[13px] text-muted">Events appear here as the demo runs.</li>
         ) : (
           events.map((e) => <AuditEventRow key={e.id} event={e} />)

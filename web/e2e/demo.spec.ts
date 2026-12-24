@@ -67,6 +67,44 @@ test("verify page loads", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /Verify deployment/i })).toBeVisible();
 });
 
+test("verify page shows live testnet deployment metadata", async ({ page }) => {
+  await page.goto("/verify");
+  const contractId = page.getByTestId("verify-contract-id");
+  await expect(contractId).toContainText("CBXIHFKTPZWGFSUGIIBSSMGZA22KA5M62JIPPZHQSF6NPBZEVEETRODW");
+  await expect(contractId.getByRole("link")).toHaveAttribute(
+    "href",
+    /stellar\.expert\/explorer\/testnet\/contract\/CBXIHFK/,
+  );
+  await expect(page.getByText(/Pending — run \.\/scripts\/deploy-testnet/i)).toHaveCount(0);
+  await expect(page.getByTestId("verify-deploy-tx").getByRole("link")).toHaveAttribute(
+    "href",
+    /stellar\.expert\/explorer\/testnet\/tx\/15b0889510f5f81b44e807c3878f572d7574711dbebc52a7636a97cd90f154c6/,
+  );
+  await expect(page.getByTestId("verify-init-tx").getByRole("link")).toHaveAttribute(
+    "href",
+    /ebcd6e95a9853fd43d0e3108fdfb509d88d9e583372e5a84effcb65900562da3/,
+  );
+});
+
+test("escrow read-only shows on-chain milestone statuses for agreement 1", async ({ page }) => {
+  await page.goto("/escrow/1");
+  await expect(page.getByTestId("escrow-on-chain")).toBeVisible();
+  const milestones = page.getByTestId("escrow-milestones");
+  await expect(milestones.getByText("Released").first()).toBeVisible();
+  await expect(milestones.getByText("Resolved").first()).toBeVisible();
+  await expect(page.getByTestId("escrow-audit-head")).toContainText(/[0-9a-f]{64}/i);
+  await expect(page.getByText(/On-chain audit state/i)).toBeVisible();
+});
+
+test("timeout refund demo updates milestone after main flow", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/demo");
+  await page.getByRole("button", { name: /One-click demo|Retry demo/i }).click();
+  await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
+  await page.getByRole("button", { name: /Show timeout refund/i }).click();
+  await expect(page.getByText("Refunded").first()).toBeVisible({ timeout: 120_000 });
+});
+
 test.describe("mobile layout", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

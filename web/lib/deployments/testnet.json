@@ -3,8 +3,10 @@
   "networkPassphrase": "Test SDF Network ; September 2015",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "horizonUrl": "https://horizon-testnet.stellar.org",
-  "contractId": null,
-  "wasmHash": null,
-  "deployTxHash": null,
+  "contractId": "CBXIHFKTPZWGFSUGIIBSSMGZA22KA5M62JIPPZHQSF6NPBZEVEETRODW",
+  "wasmHash": "273bc200fb3965b45a8384a4ca85ac44dd980e1df07b6a94122cc6baade6cf96",
+  "deployTxHash": "15b0889510f5f81b44e807c3878f572d7574711dbebc52a7636a97cd90f154c6",
+  "initTxHash": "ebcd6e95a9853fd43d0e3108fdfb509d88d9e583372e5a84effcb65900562da3",
+  "nativeXlmSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "demoTxHashes": []
 }
