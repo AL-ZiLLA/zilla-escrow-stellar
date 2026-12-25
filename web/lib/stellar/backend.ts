@@ -69,6 +69,8 @@ export interface EscrowBackend {
     scopeHash: string;
     amounts: string[];
     dueLedgers: number[];
+    /** Standard uses far-future M2 due; timeout budgets setup headroom before expiry. */
+    dueProfile?: "standard" | "timeout";
   }): Promise<{ agreementId: string; txHash?: string; dueLedgers?: number[] }>;
   acceptAgreement(id: string, client: string, scopeHash: string): Promise<{ txHash?: string }>;
   fundMilestone(id: string, index: number): Promise<{ txHash?: string }>;

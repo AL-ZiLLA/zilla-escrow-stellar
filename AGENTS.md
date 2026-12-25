@@ -1,12 +1,12 @@
 # Zilla Escrow Stellar — agent quickstart
 
-One-command demo (after `cd web && npm ci`):
+From the **repository root**:
 
 ```bash
-cd web && npm run dev
+cd web && npm ci && cp .env.example .env.local && npm run dev
 ```
 
-Then open `/demo?run=auto` or click **Run demo** in the header.
+Then open `/demo?run=auto` or **Run Testnet demo** on `/`.
 
 Contract check:
 
