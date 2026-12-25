@@ -60,6 +60,15 @@ jobs:
         working-directory: web
       - run: npm run test:unit
         working-directory: web
+      # NEXT_PUBLIC values are inlined at build time. Supplying them only
+      # to next start silently switches the browser to simulated receipts.
+      - name: Load public Testnet deployment for the browser build
+        working-directory: web
+        run: |
+          node -e 'const d = require("./lib/deployments/testnet.json")
+            if (d.network !== "testnet" || !d.contractId || !d.nativeXlmSac) process.exit(1)
+            console.log("NEXT_PUBLIC_CONTRACT_ID=" + d.contractId)
+            console.log("NEXT_PUBLIC_XLM_SAC_ADDRESS=" + d.nativeXlmSac)' >> "$GITHUB_ENV"
       - run: npm run build
         working-directory: web
         env:

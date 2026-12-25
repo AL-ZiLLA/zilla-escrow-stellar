@@ -12,6 +12,13 @@ import { EscrowWorkspaceClient } from "@/components/workspace/EscrowWorkspaceCli
 import { curatedAgreement11View, curatedAgreement11Events } from "@/lib/demo/curated-agreements";
 import { CONTRACT_ID } from "@/lib/design/tokens";
 import { contractUrl } from "@/lib/stellar/explorer";
+import { resolveProofTxHash } from "@/lib/demo/proof-link";
+import {
+  formatContractHeadLabel,
+  resolveOnChainEventCount,
+} from "@/lib/demo/contract-head";
+import { attachProviderBpsToAgreement } from "@/lib/demo/provider-bps";
+import { isCuratedAgreement11Scope } from "@/lib/demo/curated-chain-scope";
 
 function resolveContractId(): string | undefined {
   const fromEnv = process.env.NEXT_PUBLIC_CONTRACT_ID?.trim();
@@ -41,32 +48,39 @@ export default async function EscrowReadOnlyPage({
   const loaded = await loadAgreement(id);
   if (!loaded) notFound();
 
-  const { agreement, fromChain } = loaded;
+  const contractId = resolveContractId() ?? CONTRACT_ID;
+  const { fromChain } = loaded;
+  let { agreement } = loaded;
   const session = getDemoSession(id);
   let events: AuditEvent[] = session?.events ?? resolveDemoAuditEvents(id);
   if (id === "11" && events.length === 0) {
     events = curatedAgreement11Events();
   }
-  const summaryOnly = fromChain && events.length === 0 && !!agreement.auditHead;
-  const eventSeq = agreement.eventSeq ?? (events.length > 0 ? events.filter((e) => e.txHash).length : 8);
 
-  const proofTx =
-    events.find((e) => e.action === "proof" && e.milestoneIndex === 0)?.txHash ??
-    "2519dd4c2bebf9ef4c6cd2bd72b4c9c21869f204208ff697c55db6e5f261cdd0";
+  agreement = attachProviderBpsToAgreement(agreement, events);
+
+  const summaryOnly = fromChain && events.length === 0 && !!agreement.auditHead;
+  const eventSeq = resolveOnChainEventCount(agreement, events, id);
+  const illustrative = isCuratedAgreement11Scope({ agreementId: id });
+  const proofTx = resolveProofTxHash({ contractId, agreementId: id, events });
+
+  const contractHeadLabel = formatContractHeadLabel({
+    fromChain,
+    illustrative,
+    agreement,
+    events,
+    agreementId: id,
+  });
 
   return (
     <div className="min-w-0">
       <EscrowWorkspaceClient
         agreement={agreement}
         events={events}
-        illustrative={id === "11"}
+        illustrative={illustrative}
         summaryOnly={summaryOnly}
-        confirmedOnChainCount={id === "11" ? 8 : eventSeq}
-        contractHeadLabel={
-          fromChain && agreement.auditHead
-            ? `Contract head read · ${eventSeq} events · ${agreement.auditHead}`
-            : undefined
-        }
+        confirmedOnChainCount={eventSeq}
+        contractHeadLabel={contractHeadLabel}
         proofTxHash={proofTx}
         actions={
           <>

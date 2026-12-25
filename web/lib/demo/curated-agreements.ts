@@ -71,6 +71,7 @@ export function curatedAgreement11View(): AgreementView {
         amount: "5.0000000",
         status: "resolved",
         dueLedger: 0,
+        providerBps: 6000,
       },
     ],
     auditHead: "a4ddf7f3ded9b3363e9231c4c58f350d8d5f92e676d239147bb493b1a788e6beb2",
