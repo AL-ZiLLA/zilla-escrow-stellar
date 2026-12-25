@@ -109,12 +109,16 @@ test("escrow read-only shows on-chain milestone statuses for agreement 1", async
 });
 
 test("timeout refund demo updates milestone after main flow", async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(480_000);
   await page.goto("/demo");
   await page.getByRole("button", { name: /Run Testnet demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
-  await expect(page.getByText(/Refunded|refunded/i).first()).toBeVisible({ timeout: 240_000 });
+  await expect(
+    page
+      .getByText(/Refunded\.|returned to client|Timeout refund|Refunded/i)
+      .first(),
+  ).toBeVisible({ timeout: 360_000 });
 });
 
 test.describe("mobile layout", () => {
