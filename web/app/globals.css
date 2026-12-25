@@ -1275,9 +1275,9 @@ body:has(.home-fold) .site-footer {
   }
   .workspace:has([data-motion="proof_orbit"])
     :is([data-milestone="0"], [data-event="proof"]:first-child) {
-    animation: proof-flash 420ms;
+    animation: proof-flash 1850ms;
   }
-  .workspace:has([data-motion="close_900"]) :is(.financials dd, .split-track) {
+  .workspace:has([data-motion="seal"]) :is(.financials dd, .split-track) {
     animation: reveal 220ms;
   }
 }
@@ -1351,5 +1351,170 @@ body:has(.home-fold) .site-footer {
   }
   .receipt-links a {
     width: 44px;
+  }
+}
+
+/* The original tile keeps its size while the same WebGL canvas comes forward. */
+.vault-stage {
+  position: absolute;
+  inset: 0;
+}
+.vault-caption,
+.vault-skip,
+.vault-tool,
+.play-symbol,
+.vault-scene[data-paused="true"] .pause-symbol {
+  display: none;
+}
+.vault-scene[data-paused="true"] .play-symbol {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vault-scene:has([data-render="webgl"])[data-showcase="off"] .vault-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    pointer-events: auto;
+    height: 44px;
+    min-width: 44px;
+    font: 600 12px var(--font-inter);
+    color: #dadade;
+    padding: 0 9px;
+    border-radius: 24px;
+    isolation: isolate;
+  }
+  .vault-tool:before {
+    content: "";
+    position: absolute;
+    inset: 7px 2px;
+    border: 1px solid #ffffff38;
+    border-radius: 22px;
+    background: #0b0b0ed9;
+    z-index: -1;
+  }
+  .vault-toggle:before {
+    inset: 6px;
+  }
+  .vault-tool:hover:before,
+  .vault-tool:focus-visible:before {
+    background: #222226;
+    border-color: #fffb;
+  }
+  .hero-art .vault-scene[data-showcase="off"] .vault-tool.vault-toggle {
+    bottom: 4%;
+    right: 2%;
+  }
+  @media (max-width: 620px) {
+    .financials .vault-scene {
+      width: 100%;
+    }
+    .financials .vault-scene[data-showcase="off"] .vault-stage {
+      width: 220px;
+      margin: auto;
+    }
+  }
+  .financials:has([data-motion="fund_pulse"]) {
+    animation: funding-light 1.65s ease-in-out;
+  }
+  @keyframes funding-light {
+    45% {
+      border-color: #ff604c;
+      box-shadow:
+        inset 36px 0 84px #fc240e20,
+        0 0 28px #fb361512;
+    }
+  }
+  .workspace:has([data-motion="release"]) [data-event="released"]:first-child {
+    animation: proof-flash 1.45s;
+  }
+  .workspace:has([data-motion="dispute"]) [data-event="disputed"]:first-child {
+    animation: dispute-light 1.7s;
+  }
+  @keyframes dispute-light {
+    45% {
+      color: var(--amber);
+      background-color: #f4c56b14;
+    }
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"]) {
+    z-index: 60;
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"]):after {
+    display: block;
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"])
+    .vault-stage {
+    position: fixed;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    background: radial-gradient(
+      ellipse at 50% 60%,
+      #2b0b0bd9,
+      #08080aed 57%,
+      #050507f7
+    );
+    backdrop-filter: blur(7px);
+    opacity: var(--spot-opacity, 1);
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"]) canvas {
+    height: min(60svh, 60vw, 570px);
+    width: min(98vw, 105svh, 1000px);
+    flex: none;
+    background: radial-gradient(
+      ellipse 42% 13% at 50% 87%,
+      #ce150c46,
+      transparent
+    );
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"])
+    .vault-caption {
+    display: grid;
+    justify-items: center;
+    margin-top: clamp(12px, 3.2svh, 42px);
+    gap: 8px;
+    color: var(--secondary);
+    font: 500 clamp(12px, 1.05vw, 17px) var(--font-plex-mono);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+  .vault-caption strong {
+    display: flex;
+    gap: 0.35em;
+    align-items: center;
+    font: 800 clamp(32px, 3.6vw, 58px) / 1.15 var(--display);
+    text-transform: none;
+    letter-spacing: -0.035em;
+    color: var(--white);
+  }
+  .vault-caption .check {
+    color: var(--mint);
+    font-size: 0.73em;
+  }
+  .vault-scene[data-showcase="live"] .vault-repeat,
+  .vault-scene[data-showcase="replay"] .vault-live {
+    display: none;
+  }
+  .vault-scene:is([data-showcase="live"], [data-showcase="replay"])
+    .vault-skip {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: auto;
+  }
+  .vault-skip span {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    right: 16px;
+    padding: 12px 15px;
+    color: var(--secondary);
+    font-size: 14px;
   }
 }

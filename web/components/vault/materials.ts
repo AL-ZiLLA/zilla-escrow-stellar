@@ -17,6 +17,7 @@ varying vec3 p;
 varying vec3 n;
 uniform float sweep;
 uniform float pulse;
+uniform float lightShift;
 uniform float halfHeight;
 uniform float halfWidth;
 uniform float radius;
@@ -42,8 +43,8 @@ void main() {
 const metal = `
   float scratch = noise1(floor((p.z * .72 + p.x * .24)*480.));
   float brush = (scratch-.5)*.049 + (noise1(floor(y*165.))-.5)*.021;
-  float key = gaussian(x + .43*z + 1.36, .89);
-  float fill = gaussian(x + .41*z - 1.65, .43);
+  float key = gaussian(x + .43*z + 1.36 + lightShift, .89);
+  float fill = gaussian(x + .41*z - 1.65 - lightShift, .43);
   float broad = gaussian(x + .39*z - .86, .85);
   float top = .16 + .53*key + .22*fill + .14*broad + .026*z;
   top += .14*glint + brush*(.6+key);
@@ -91,6 +92,7 @@ const ruby = `
   float border = length(max(q,0.)) + min(max(q.x,q.y),0.) - .13;
   float neon = (gaussian(border,.017)+.79*gaussian(border-.08,.019)) * step(.16,p.y);
   c += neon * vec3(1.6,.87,.51) + vec3(.56,.075,.003)*gaussian(border,.11);
+  c += vec3(1.,.46,.19)*pulse*(.34*filament+.44*rim+.6*neon);
   float portal = smoothstep(.5,1.25,max(abs(back.x),abs(back.y)));
   float alpha = .27+.48*portal+.67*neon+.13*hot+.23*rim+.21*filament+.25*strip;
   gl_FragColor = vec4(c,clamp(alpha,.24,.97));
@@ -114,6 +116,7 @@ export function finish(
       halfHeight: { value: height / 2 },
       radius: { value: radius },
       pulse: { value: 0 },
+      lightShift: { value: 0 },
       sweep: { value: -6 },
     },
   });

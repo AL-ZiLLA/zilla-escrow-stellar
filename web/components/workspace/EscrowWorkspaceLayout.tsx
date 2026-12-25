@@ -1,5 +1,6 @@
 "use client";
 
+import { eventCue } from "@/components/vault/motion";
 import { DemoPermalink } from "@/components/SiteHeader";
 import type { AgreementView, AuditEvent } from "@/lib/stellar/backend";
 import {
@@ -104,12 +105,8 @@ export function EscrowWorkspaceLayout({
   let cue: VaultMotionCue = "idle";
   if (vaultMotion !== "idle" && !simulated) {
     if (vaultMotion === "run_accept" && !latest) cue = "run_accept";
-    else if (completion && vaultMotion === "close_900") cue = "close_900";
-    else if (!closed && latest?.txHash) {
-      if (latest.action === "funded") cue = "fund_pulse";
-      if (latest.action === "proof" && latest.milestoneIndex === 0)
-        cue = "proof_orbit";
-    }
+    else if (completion && vaultMotion === "close_900") cue = "seal";
+    else if (!closed && latest?.txHash) cue = eventCue(latest.action);
   }
   const awaitingId = agreement.id === "…";
   // A released M1 must not leave its due ledger open during an M2 timeout.
@@ -156,6 +153,8 @@ export function EscrowWorkspaceLayout({
             closed ? "settled" : vaultPose === "settled" ? "running" : vaultPose
           }
           motionCue={cue}
+          active={!closed && !simulated && vaultMotion !== "idle"}
+          outcome={completion ? settled : undefined}
           receiptKey={
             agreement.id + "-" + latest?.action + "-" + latest?.txHash
           }

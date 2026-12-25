@@ -1,6 +1,6 @@
 import * as T from "three";
 import { finish } from "./materials";
-import type { VaultMotionCue, VaultPose } from "./VaultScene";
+import { durations, sealMotion, type SceneCue, type VaultPose } from "./motion";
 
 const tau = 2 * Math.PI;
 function plate(size: number, height: number, radius: number, bevel: number) {
@@ -124,23 +124,19 @@ function orbit(
   group.rotation.order = "YXZ";
   group.rotation.y = 0.9;
   group.rotation.z = skew;
-  const point = (t: number) =>
-    new T.Vector3(
-      radius * Math.cos(t),
-      tilt * Math.sin(t),
-      radius * Math.sin(t),
-    );
-  const ring = new T.BufferGeometry().setFromPoints(
-    Array.from({ length: 241 }, (_, i) => point((i * tau) / 240)),
-  );
+  const point = (t: number, target = new T.Vector3()) =>
+    target.set(radius * Math.cos(t), tilt * Math.sin(t), radius * Math.sin(t));
+  const track = new T.LineBasicMaterial({
+    color: 0xafa2a0,
+    transparent: true,
+    opacity: 0.35,
+  });
   group.add(
     new T.Line(
-      ring,
-      new T.LineBasicMaterial({
-        color: 0xafa2a0,
-        transparent: true,
-        opacity: 0.35,
-      }),
+      new T.BufferGeometry().setFromPoints(
+        Array.from({ length: 241 }, (_, i) => point((i * tau) / 240)),
+      ),
+      track,
     ),
   );
   const pins = phases.map((phase) => {
@@ -148,19 +144,62 @@ function orbit(
       new T.SphereGeometry(0.027, 12, 8),
       new T.MeshBasicMaterial({ color: 0xffeee2 }),
     );
-    dot.position.copy(point(phase));
+    point(phase, dot.position);
     dot.add(glow(0.32, 1), glow(0.11, 1));
     group.add(dot);
     return dot;
   });
+  // An additive, tapered trail follows the proof pin through the actual
+  // 3D orbit, so the metal plates occlude it on the far side.
+  const trail = new T.BufferGeometry();
+  const positions = new T.BufferAttribute(new Float32Array(48 * 3), 3);
+  const colors = new T.BufferAttribute(new Float32Array(48 * 3), 3);
+  for (let i = 0; i < 48; i++) {
+    const fade = (1 - i / 48) ** 2;
+    colors.setXYZ(i, fade, fade * 0.085, fade * 0.025);
+  }
+  trail.setAttribute("position", positions);
+  trail.setAttribute("color", colors);
+  const streak = new T.Line(
+    trail,
+    new T.LineBasicMaterial({
+      transparent: true,
+      vertexColors: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  streak.frustumCulled = false;
+  group.add(streak);
+  const v = new T.Vector3();
   scene.add(group);
-  return (progress: number, center: number, inward: number, reveal: number) => {
-    group.scale.setScalar(1 - inward * 0.09);
-    pins.forEach((pin, i) =>
-      pin.scale.setScalar(ease(reveal, i * 80, i * 80 + 140)),
-    );
+  return (
+    phase: number,
+    center: number,
+    inward: number,
+    reveal: number,
+    energy: number,
+    lap = 0,
+  ) => {
+    group.scale.setScalar(1 - inward * 0.13);
     group.position.y = center;
-    pins[0].position.copy(point(phases[0] + tau * progress));
+    track.opacity = 0.35 + 0.35 * energy;
+    pins.forEach((pin, i) => {
+      point(phases[i] + phase + (i === 0 ? tau * lap : 0), pin.position);
+      pin.scale.setScalar(
+        ease(reveal, i * 80, i * 80 + 240) *
+          (1 + energy * (i === 0 ? 1.35 : 0.5)),
+      );
+    });
+    streak.visible = energy > 0.01;
+    if (streak.visible) {
+      for (let i = 0; i < 48; i++) {
+        point(phases[0] + phase + tau * lap - Math.sign(skew) * i * 0.025, v);
+        positions.setXYZ(i, v.x, v.y, v.z);
+      }
+      positions.needsUpdate = true;
+      streak.material.opacity = energy;
+    }
   };
 }
 
@@ -199,7 +238,8 @@ export function buildVault(
     new T.MeshBasicMaterial({ color: 0xfff2d7 }),
   );
   coreEdge.position.y = 0.143;
-  glass.add(core, coreEdge, glow(4.1, 0.46));
+  const bloom = glow(4.1, 0.46);
+  glass.add(core, coreEdge, bloom);
   const key = new T.DirectionalLight(0xfff8ff, 4);
   key.position.set(-2, 4, 1);
   scene.add(
@@ -224,9 +264,18 @@ export function buildVault(
   const spin = orbit(scene, 0.01, 0.36, 4.23, [-2.02, 0.61, 2.47]);
   const ring = orbit(scene, 0.75, -0.33, 4.24, [-0.24, 2.9]);
   const scale = Math.min(pixelRatio || 1, 2);
+  const assembly = new T.Group();
+  assembly.add(base, glass, lid, guides);
+  scene.add(assembly);
   let width = 0,
     height = 0;
-  function draw(pose: VaultPose, cue: VaultMotionCue, ms: number) {
+  function draw(
+    pose: VaultPose,
+    cue: SceneCue,
+    ms: number,
+    clock = 0,
+    ambient = false,
+  ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
@@ -235,50 +284,72 @@ export function buildVault(
       height = h;
       renderer.setSize(Math.round(w * scale), Math.round(h * scale), false);
     }
-    const closing = cue === "close_900" && pose === "settled";
+    const closing = cue === "seal" && pose === "settled";
     const closed = pose === "settled";
-    const lidT = closing ? ease(ms, 230, 650) : Number(closed);
-    const glassT = closing ? ease(ms, 80, 420) : Number(closed);
-    const gap = hero
-      ? 1.81
-      : cue === "run_accept"
-        ? 1.81 - 0.39 * ease(ms, 0, 320)
-        : 1.42;
-    // Base fixed in world space, camera tracks the center as the lid seats.
+    const close = closing ? sealMotion(ms) : null;
+    const lidT = close?.lid ?? Number(closed);
+    const glassT = close?.glass ?? Number(closed);
+    const t = clock / 1000;
+    const live = ambient && !closed;
+    const beat = live ? Math.sin((t * tau) / (hero ? 7.5 : 4.2)) : 0;
+    const progress = cue === "idle" ? 0 : Math.min(ms / durations[cue], 1);
+    const envelope = Math.sin(progress * Math.PI) ** 2;
+    const funding = cue === "fund_pulse" ? envelope : 0;
+    const scanning = cue === "proof_orbit" || cue === "scope";
+    const flare =
+      close?.light ?? (cue === "fund_pulse" ? funding : envelope * 0.6);
+    const gap = hero ? 1.81 : 1.42;
+    const lift =
+      (hero ? 0.072 : 0.1) * beat +
+      funding * 0.18 +
+      (cue === "run_accept" ? 0.23 * envelope : 0);
+    const drift = live ? Math.sin((t * tau) / (hero ? 13 : 8)) : 0;
+    assembly.rotation.y = drift * (hero ? 0.035 : 0.072);
     base.position.y = -gap;
-    glass.position.y = (0.735 - gap) * glassT;
-    lid.position.y = gap + (1.43 - 2 * gap) * lidT;
+    glass.position.y = (0.735 - gap) * glassT - beat * 0.052 + funding * 0.085;
+    lid.position.y = gap + (1.43 - 2 * gap) * lidT + lift;
     guides.position.y = (base.position.y + lid.position.y) / 2;
     guides.scale.y = (lid.position.y - base.position.y) * 0.98;
-    const inward = closing ? ease(ms, 0, 140) * (1 - ease(ms, 760, 900)) : 0;
-    wire.opacity = closing ? 1 - ease(ms, 0, 140) : 1;
+    wire.opacity = close?.wire ?? 1;
     guides.visible = lidT < 0.95;
-    const center = (base.position.y + lid.position.y) / 2;
+    const center = closed ? (base.position.y + lid.position.y) / 2 : 0;
     const span = Math.max(hero ? 7.1 : 6.12 - 1.56 * lidT, (8.95 * h) / w);
     camera.left = (-span * w) / h / 2;
     camera.right = -camera.left;
     camera.top = span / 2 + center * 0.875;
     camera.bottom = camera.top - span;
     camera.updateProjectionMatrix();
-    const pulse =
-      cue === "fund_pulse"
-        ? ms < 220
-          ? ease(ms, 0, 220)
-          : 1 - ease(ms, 220, 520)
-        : 0;
-    glass.material.uniforms.pulse.value = pulse;
-    core.scale.setScalar(1 + pulse * 0.1);
+
+    const glowLevel = live ? (hero ? 0.12 : 0.2) * (1 + beat) : 0;
+    const power = glowLevel + flare;
+    glass.material.uniforms.pulse.value = power;
+    core.scale.setScalar(1 + power * 0.12);
+    bloom.material.opacity = 0.46 + power * 0.49;
+    bloom.scale.setScalar(4.1 + power * 1.6);
     const reveal = cue === "intro" ? ms : Infinity;
-    spin(
-      cue === "proof_orbit" ? Math.min(1, ms / 420) : 0,
+    const inward = close?.pull ?? 0;
+    const phase = live ? (t * tau) / (hero ? 32 : 13) : 0;
+    const drive = scanning ? envelope : flare * 0.78;
+    spin(phase, center, inward, reveal, drive, scanning ? progress : 0);
+    ring(
+      -phase * 0.77,
       center,
       inward,
-      reveal,
+      reveal - 80,
+      drive,
+      cue === "dispute" ? -progress : 0,
     );
-    ring(0, center, inward, reveal - 80);
-    const sweep = closing ? (ms - 650) / 110 : cue === "intro" ? ms / 600 : 2;
-    for (const part of [lid, glass, base])
+    const sweep = close
+      ? close.seam
+      : cue === "idle"
+        ? live
+          ? (t / (hero ? 9 : 5)) % 1
+          : 2
+        : progress;
+    for (const part of [lid, glass, base]) {
       part.material.uniforms.sweep.value = -4 + 8 * sweep;
+      part.material.uniforms.lightShift.value = drift * 0.43;
+    }
     renderer.render(scene, camera);
   }
   function dispose() {
