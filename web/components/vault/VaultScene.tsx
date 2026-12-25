@@ -34,12 +34,20 @@ export function VaultScene({
 
   void stage;
 
+  const hero = stage === "obsidian";
+
   return (
     <div
-      className={`relative isolate overflow-hidden ${className}`}
+      className={`relative isolate ${hero ? "overflow-visible" : "overflow-hidden"} ${className}`}
       data-testid="vault-scene"
     >
-      <VaultCraft pose={pose} motionCue={motionCue} compact={compact} className="h-full w-full max-w-none" />
+      <VaultCraft
+        pose={pose}
+        motionCue={motionCue}
+        compact={compact}
+        stage={stage}
+        className="h-full w-full max-w-none"
+      />
     </div>
   );
 }

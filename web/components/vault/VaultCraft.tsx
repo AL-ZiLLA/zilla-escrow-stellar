@@ -6,16 +6,21 @@ import type { VaultMotionCue, VaultPose } from "./VaultScene";
 /**
  * High-craft isometric vault — always visible (WebGL enhancement layers on top when available).
  */
+/** Full exploded art fits in this viewBox (lid, glass, base, orbit, glow padding). */
+const VIEW_BOX = "12 -10 376 372";
+
 export function VaultCraft({
   pose,
   motionCue = "idle",
   compact = false,
   className = "",
+  stage = "graphite",
 }: {
   pose: VaultPose;
   motionCue?: VaultMotionCue;
   compact?: boolean;
   className?: string;
+  stage?: "obsidian" | "graphite";
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const reducedMotion =
@@ -33,14 +38,17 @@ export function VaultCraft({
 
   const settled = pose === "settled" || compact;
   const exploded = pose === "exploded" && !settled;
+  const hero = stage === "obsidian" && !compact;
 
   return (
     <div
       ref={rootRef}
-      className={`vault-craft relative mx-auto w-full max-w-[420px] overflow-hidden ${className}`}
+      className={`vault-craft relative mx-auto w-full ${
+        hero ? "max-w-none overflow-visible" : "max-w-[420px] overflow-hidden"
+      } ${className}`}
       data-testid="vault-craft"
       data-pose={pose}
-      style={{ aspectRatio: "1 / 1" }}
+      style={hero ? undefined : { aspectRatio: "1 / 1" }}
     >
       <div
         className="absolute inset-0"
@@ -49,7 +57,12 @@ export function VaultCraft({
         }}
         aria-hidden
       />
-      <svg viewBox="0 0 400 400" className="relative z-[1] h-full w-full overflow-hidden" aria-hidden>
+      <svg
+        viewBox={VIEW_BOX}
+        preserveAspectRatio="xMidYMid meet"
+        className={`relative z-[1] h-full w-full ${hero ? "overflow-visible" : "overflow-hidden"}`}
+        aria-hidden
+      >
         <defs>
           <linearGradient id="vault-titanium" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#3a3f4a" />

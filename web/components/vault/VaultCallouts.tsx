@@ -13,17 +13,17 @@ export function VaultCallouts({ visible }: { visible: boolean }) {
     <svg
       className="pointer-events-none absolute inset-0 z-[3] hidden h-full w-full md:block"
       viewBox="0 0 100 100"
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       aria-hidden
     >
       {CALLOUTS.map((c) => {
-        const labelX = 92;
+        const lineEndX = 70;
         const elbowX = 72;
         const anchorX = 58;
         return (
           <g key={c.id}>
             <polyline
-              points={`${anchorX},${c.anchorY} ${elbowX},${c.anchorY} ${elbowX},${c.targetY} ${labelX - 4},${c.targetY}`}
+              points={`${anchorX},${c.anchorY} ${elbowX},${c.anchorY} ${elbowX},${c.targetY} ${lineEndX},${c.targetY}`}
               fill="none"
               stroke="#C3C5CA"
               strokeWidth="0.4"
@@ -52,7 +52,7 @@ export function VaultCalloutLabels({ visible }: { visible: boolean }) {
 export function VaultCalloutMobileLegend({ visible }: { visible: boolean }) {
   if (!visible) return null;
   return (
-    <p className="pointer-events-none mt-2 text-center font-mono text-[11px] tracking-wide text-secondary md:hidden">
+    <p className="pointer-events-none mt-3 mb-8 text-center font-mono text-[11px] tracking-wide text-secondary md:hidden">
       01 SCOPE · 02 PROOF · 03 RELEASE
     </p>
   );

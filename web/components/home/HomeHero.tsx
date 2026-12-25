@@ -53,8 +53,8 @@ export function HomeHero() {
           </div>
           <p className="mt-2 text-[13px] text-secondary">About 1 min · No wallet needed · No real funds</p>
         </div>
-        <div className="mt-6 w-full min-w-0 md:mt-0">
-          <div className="relative max-h-[380px] min-h-[260px] w-full overflow-hidden lg:max-h-[420px]">
+        <div className="mt-6 w-full min-w-0 shrink-0 md:mt-0">
+          <div className="relative h-[260px] w-full overflow-visible md:min-h-[300px] md:h-[min(400px,40vh)] lg:min-h-[340px]">
             <VaultScene pose="exploded" motionCue="intro" stage="obsidian" className="h-full w-full" />
             <VaultCallouts visible />
             <VaultCalloutLabels visible />
@@ -63,7 +63,7 @@ export function HomeHero() {
         </div>
       </section>
 
-      <section className="mt-auto min-w-0 shrink-0 rounded-2xl border border-line bg-graphite/50 px-4 py-4 sm:px-5">
+      <section className="mt-6 min-w-0 shrink-0 rounded-2xl border border-line bg-graphite/50 px-4 py-4 sm:mt-auto sm:px-5">
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mint/20 text-mint" aria-hidden>
