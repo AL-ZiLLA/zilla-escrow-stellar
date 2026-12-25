@@ -63,18 +63,18 @@ export function curatedAgreement11View(): AgreementView {
         index: 0,
         amount: "10.0000000",
         status: "released",
-        dueLedger: 0,
+        dueLedger: 7425942,
         proofHash: "0101010101010101010101010101010101010101010101010101010101010101",
       },
       {
         index: 1,
         amount: "5.0000000",
         status: "resolved",
-        dueLedger: 0,
+        dueLedger: 6425945,
         providerBps: 6000,
       },
     ],
-    auditHead: "a4ddf7f3ded9b3363e9231c4c58f350d8d5f92e676d239147bb493b1a788e6beb2",
+    auditHead: "a4ddf7f3afdd82e1ad75c238cda901708f510f388809da6abdd4621f97754468",
     eventSeq: 8,
   };
 }

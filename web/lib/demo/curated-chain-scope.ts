@@ -15,9 +15,11 @@ export function isCuratedAgreement11Scope(scope: {
   contractId?: string;
   agreementId: string;
 }): boolean {
+  const network = scope.network ?? (process.env.NEXT_PUBLIC_STELLAR_NETWORK?.trim() || CURATED_NETWORK);
+  const contract = scope.contractId ?? (process.env.NEXT_PUBLIC_CONTRACT_ID?.trim() || CURATED_CONTRACT_ID);
   return (
-    (scope.network === undefined || scope.network === CURATED_NETWORK) &&
-    (scope.contractId === undefined || scope.contractId === CURATED_CONTRACT_ID) &&
+    network === CURATED_NETWORK &&
+    contract === CURATED_CONTRACT_ID &&
     scope.agreementId === CURATED_AGREEMENT_ID
   );
 }
