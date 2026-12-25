@@ -70,8 +70,12 @@ body {
 .vault-stack-running .vault-glass {
   transform: translateY(-8px);
 }
-.vault-stack-settled .vault-lid,
-.vault-stack-settled .vault-glass,
+.vault-stack-settled .vault-lid {
+  transform: translateY(68px);
+}
+.vault-stack-settled .vault-glass {
+  transform: translateY(28px);
+}
 .vault-stack-settled .vault-base {
   transform: translateY(0);
 }
@@ -86,7 +90,7 @@ body {
     transform: translateY(-52px);
   }
   to {
-    transform: translateY(0);
+    transform: translateY(68px);
   }
 }
 @keyframes vault-glass-close {
@@ -94,7 +98,7 @@ body {
     transform: translateY(-18px);
   }
   to {
-    transform: translateY(0);
+    transform: translateY(28px);
   }
 }
 .vault-part {

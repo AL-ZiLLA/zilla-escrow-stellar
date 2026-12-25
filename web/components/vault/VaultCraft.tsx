@@ -37,7 +37,7 @@ export function VaultCraft({
   return (
     <div
       ref={rootRef}
-      className={`vault-craft relative mx-auto w-full max-w-[420px] ${className}`}
+      className={`vault-craft relative mx-auto w-full max-w-[420px] overflow-hidden ${className}`}
       data-testid="vault-craft"
       data-pose={pose}
       style={{ aspectRatio: "1 / 1" }}
@@ -49,7 +49,7 @@ export function VaultCraft({
         }}
         aria-hidden
       />
-      <svg viewBox="0 0 400 400" className="relative z-[1] h-full w-full overflow-visible" aria-hidden>
+      <svg viewBox="0 0 400 400" className="relative z-[1] h-full w-full overflow-hidden" aria-hidden>
         <defs>
           <linearGradient id="vault-titanium" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor="#3a3f4a" />
@@ -147,9 +147,9 @@ export function VaultCraft({
             />
             <path d="M88 118 L200 62 L312 118" fill="none" stroke="#FAFAFA" strokeOpacity="0.35" strokeWidth="2" />
             <path
-              d="M155 112 L200 88 L245 112 L228 128 L172 128 Z"
+              d="M168 106 H232 V116 H190 L232 138 V148 H168 V138 H210 L168 116 Z"
               fill="#FAFAFA"
-              opacity="0.95"
+              opacity="0.98"
             />
           </g>
         </g>

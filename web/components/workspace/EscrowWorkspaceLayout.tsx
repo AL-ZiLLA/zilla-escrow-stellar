@@ -68,7 +68,7 @@ export function EscrowWorkspaceLayout({
       )}
 
       <section className="grid min-w-0 gap-0 overflow-hidden rounded-2xl border border-line bg-graphite md:grid-cols-[minmax(0,280px)_1fr]">
-        <div className="flex items-center justify-center bg-graphite px-2 py-4">
+        <div className="flex items-center justify-center overflow-hidden bg-graphite px-2 py-4">
           <VaultScene
             pose={vaultPose}
             motionCue={vaultMotion}

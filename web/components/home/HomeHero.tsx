@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { VaultCalloutLabels, VaultCallouts } from "@/components/vault/VaultCallouts";
+import {
+  VaultCalloutLabels,
+  VaultCalloutMobileLegend,
+  VaultCallouts,
+} from "@/components/vault/VaultCallouts";
 import { agreementFinancials } from "@/lib/demo/escrow-metrics";
 import { curatedAgreement11View } from "@/lib/demo/curated-agreements";
 
@@ -49,10 +53,13 @@ export function HomeHero() {
           </div>
           <p className="mt-2 text-[13px] text-secondary">About 1 min · No wallet needed · No real funds</p>
         </div>
-        <div className="relative min-h-[260px] w-full min-w-0 max-h-[380px] lg:max-h-[420px]">
-          <VaultScene pose="exploded" motionCue="intro" stage="obsidian" className="h-full w-full" />
-          <VaultCallouts visible />
-          <VaultCalloutLabels visible />
+        <div className="mt-6 w-full min-w-0 md:mt-0">
+          <div className="relative max-h-[380px] min-h-[260px] w-full overflow-hidden lg:max-h-[420px]">
+            <VaultScene pose="exploded" motionCue="intro" stage="obsidian" className="h-full w-full" />
+            <VaultCallouts visible />
+            <VaultCalloutLabels visible />
+          </div>
+          <VaultCalloutMobileLegend visible />
         </div>
       </section>
 
