@@ -31,9 +31,8 @@ test("record fresh standard and timeout agreement ids", async ({ page }) => {
 
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
   await page
-    .getByRole("status")
-    .filter({ hasText: /Refunded\.|returned to client/i })
-    .first()
+    .locator('[aria-live="polite"]')
+    .getByText(/Refunded\.|returned to client/i)
     .waitFor({ timeout: 240_000 });
   const timeout = (await page.getByTestId("agreement-id").textContent())?.trim() ?? "";
   out.timeoutAgreementId = timeout;

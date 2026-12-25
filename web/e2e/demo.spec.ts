@@ -137,9 +137,10 @@ test("timeout refund demo updates milestone after main flow", async ({ page }) =
   await page.getByRole("button", { name: /Run Testnet demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: /Refunded\.|returned to client/i }),
-  ).toBeVisible({ timeout: 360_000 });
+  await expect(page.locator('[aria-live="polite"]')).toContainText(/Refunded\.|returned to client/i, {
+    timeout: 360_000,
+  });
+  await expect(page.getByTestId("timeout-ledger-watch")).toContainText(/Refund at \d+/);
 });
 
 test.describe("mobile layout", () => {
