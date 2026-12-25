@@ -27,9 +27,9 @@ test("default demo completes with confirmed receipts", async ({ page }) => {
   await page.goto("/demo");
   await page.getByRole("button", { name: /Run Testnet demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
-  const simulated = page.getByText(/Simulated demo — not on-chain/i).first();
-  const live = page.getByText(/Testnet receipts confirmed/i);
-  await expect(simulated.or(live)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /Testnet receipts confirmed/i }),
+  ).toBeVisible();
 });
 
 test("auto-run demo route completes", async ({ page }) => {
