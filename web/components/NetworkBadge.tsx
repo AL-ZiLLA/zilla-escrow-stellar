@@ -1,10 +1,16 @@
 export function NetworkBadge() {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line/80 px-2.5 py-1 text-[11px] font-semibold text-secondary">
-      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="shrink-0 text-white/80">
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.5" />
-        <ellipse cx="12" cy="12" rx="9" ry="3.5" fill="none" stroke="currentColor" strokeWidth="1" />
-        <path d="M12 3v18" stroke="currentColor" strokeWidth="1" />
+    <span className="network">
+      <svg
+        aria-hidden
+        viewBox="0 0 44 36"
+        width="44"
+        height="36"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+      >
+        <path d="M9 24A15 15 0 0 1 32 7M35 12A15 15 0 0 1 12 29M1 28 43 6M1 34 43 12" />
       </svg>
       Stellar Testnet
     </span>

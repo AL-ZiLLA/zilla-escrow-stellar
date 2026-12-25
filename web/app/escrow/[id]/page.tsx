@@ -35,7 +35,9 @@ async function loadAgreement(id: string): Promise<{ agreement: AgreementView; fr
   }
   const demo = await resolveDemoAgreement(id);
   if (demo) return { agreement: demo, fromChain: false };
-  if (id === "11") return { agreement: curatedAgreement11View(), fromChain: true };
+  if (isCuratedAgreement11Scope({ agreementId: id, contractId })) {
+    return { agreement: curatedAgreement11View(), fromChain: false };
+  }
   return null;
 }
 
@@ -53,7 +55,8 @@ export default async function EscrowReadOnlyPage({
   let { agreement } = loaded;
   const session = getDemoSession(id);
   let events: AuditEvent[] = session?.events ?? resolveDemoAuditEvents(id);
-  if (id === "11" && events.length === 0) {
+  const illustrative = isCuratedAgreement11Scope({ agreementId: id, contractId });
+  if (illustrative && events.length === 0) {
     events = curatedAgreement11Events();
   }
 
@@ -61,7 +64,6 @@ export default async function EscrowReadOnlyPage({
 
   const summaryOnly = fromChain && events.length === 0 && !!agreement.auditHead;
   const eventSeq = resolveOnChainEventCount(agreement, events, id);
-  const illustrative = isCuratedAgreement11Scope({ agreementId: id });
   const proofTx = resolveProofTxHash({ contractId, agreementId: id, events });
 
   const contractHeadLabel = formatContractHeadLabel({
@@ -85,7 +87,7 @@ export default async function EscrowReadOnlyPage({
         actions={
           <>
             <a
-              href={contractUrl(CONTRACT_ID)}
+              href={contractUrl(contractId)}
               target="_blank"
               rel="noreferrer"
               className="min-h-11 rounded-lg border border-line px-4 py-2 text-[14px] font-semibold text-white"

@@ -1,13 +1,28 @@
 "use client";
-
 import { useState } from "react";
 import type { AgreementView } from "@/lib/stellar/backend";
 import { ILLUSTRATIVE_MILESTONE_TITLES } from "@/lib/demo/curated-agreements";
 import { txUrl } from "@/lib/stellar/explorer";
+import { formatXlm, allocation } from "./amounts";
 
-function formatXlm(amount: string): string {
-  const n = amount.replace(/0+$/, "").replace(/\.$/, "");
-  return n.includes(".") ? `${n} XLM` : `${n} XLM`;
+function Split({ amount, bps }: { amount: string; bps: number }) {
+  const values = allocation(amount, bps);
+  if (!values) return null;
+  return (
+    <div className="split">
+      <div aria-hidden className="split-track">
+        <div style={{ width: bps / 100 + "%" }} />
+      </div>
+      <div>
+        <span>Provider · {bps / 100}%</span>
+        <strong>{values.provider}</strong>
+      </div>
+      <div>
+        <span>Client · {(10000 - bps) / 100}%</span>
+        <strong>{values.client}</strong>
+      </div>
+    </div>
+  );
 }
 
 export function MilestonesPanel({
@@ -15,94 +30,125 @@ export function MilestonesPanel({
   defaultExpanded = 1,
   illustrative = false,
   proofTxHash,
+  splits,
 }: {
   agreement: AgreementView;
   defaultExpanded?: number;
   illustrative?: boolean;
   proofTxHash?: string;
+  splits: ReadonlyMap<number, number>;
 }) {
   const [expanded, setExpanded] = useState<number | null>(defaultExpanded);
-
   return (
-    <section className="min-w-0 space-y-3" aria-label="Milestones">
-      <h2 className="font-display text-[26px] font-extrabold text-white max-md:text-[20px]">Milestones</h2>
+    <section className="milestones" aria-label="Milestones">
+      <h2>Milestones</h2>
       {agreement.milestones.map((m) => {
-        const title = illustrative ? ILLUSTRATIVE_MILESTONE_TITLES[m.index] : `Milestone ${m.index + 1}`;
-        const isOpen = expanded === m.index;
-        const showSplit = m.status === "resolved" && m.index === 1;
-        const released = m.status === "released";
+        const title = illustrative
+          ? ILLUSTRATIVE_MILESTONE_TITLES[m.index]
+          : "Milestone " + (m.index + 1);
+        const providerBps = splits.get(m.index);
+        const open = expanded === m.index;
         const resolved = m.status === "resolved";
-
+        const released = m.status === "released";
         return (
           <article
+            data-milestone={m.index}
             key={m.index}
-            className={`rounded-2xl border border-line bg-graphite/40 ${m.index === 1 && (resolved || showSplit) ? "border-l-[3px] border-l-vermilion" : ""}`}
+            className="panel"
+            data-resolved={resolved}
           >
             <button
               type="button"
-              className="flex w-full min-h-11 items-center gap-3 px-4 py-3 text-left"
-              aria-expanded={isOpen}
-              onClick={() => setExpanded(isOpen ? null : m.index)}
+              aria-expanded={open}
+              onClick={() => setExpanded(open ? null : m.index)}
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-raised text-[15px] font-bold text-white">
+              <span className="step">
                 {String(m.index + 1).padStart(2, "0")}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="text-[17px] font-semibold text-white">{title}</span>
-              </span>
-              <span className="shrink-0 tabular-nums text-[15px] text-secondary">{formatXlm(m.amount)}</span>
-              <span className="w-6 shrink-0 text-center text-secondary" aria-hidden>
-                {isOpen ? "∧" : "∨"}
-              </span>
+              <strong>{title}</strong>
+              <span>{formatXlm(m.amount)}</span>
+              <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden>
+                <path
+                  d="m2 3 9 8 9-8"
+                  stroke="currentColor"
+                  fill="none"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
-            <div className="border-t border-line/60 px-4 pb-3 pt-2">
-              {released && (
-                <p className="flex flex-wrap items-center gap-2 text-[14px] text-mint">
-                  <span>✓ Released</span>
-                  {proofTxHash && (
-                    <>
-                      <span className="text-line">|</span>
-                      <a href={txUrl(proofTxHash)} className="underline" target="_blank" rel="noreferrer">
-                        View proof ↗
-                      </a>
-                    </>
+            <div className="outcome">
+              {released ? (
+                <>
+                  <i className="check" />
+                  Released
+                  {proofTxHash && m.index === 0 && (
+                    <a
+                      target="_blank"
+                      rel="noreferrer"
+                      href={txUrl(proofTxHash)}
+                    >
+                      <svg
+                        width="20"
+                        height="24"
+                        viewBox="0 0 20 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        aria-hidden
+                      >
+                        <path d="M2 1h10l6 6v16H2zM12 1v7h6M6 12h8M6 17h8" />
+                      </svg>
+                      View proof ↗
+                    </a>
                   )}
-                </p>
-              )}
-              {resolved && (
-                <p className="flex items-center gap-1 text-[14px] text-mint">
-                  <span aria-hidden>⚖</span> Dispute resolved by arbiter
-                </p>
-              )}
-              {!released && !resolved && (
-                <p className="text-[14px] text-secondary capitalize">{m.status.replace(/_/g, " ")}</p>
+                </>
+              ) : resolved ? (
+                <>
+                  <svg
+                    width="27"
+                    height="27"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    aria-hidden
+                  >
+                    <path d="m6 4 3-3 11 11-3 3zM4 6l7-6M15 17l7-7M11 10 1 20l2 2 10-10M11 22h12" />
+                  </svg>
+                  Dispute resolved by arbiter
+                </>
+              ) : (
+                <span className="capitalize">
+                  {m.status.replace(/_/g, " ")}
+                </span>
               )}
             </div>
-            {isOpen && showSplit && (
-              <div className="border-t border-line px-4 pb-4 pt-3">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-line/50">
-                  <div className="flex h-full w-full">
-                    <div className="h-full w-[60%] bg-vermilion" />
-                    <span className="w-px bg-ink" />
-                    <div className="h-full w-[40%] bg-secondary/60" />
-                  </div>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-4 text-[13px] text-white">
-                  <div>
-                    <p className="text-secondary">
-                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-vermilion" /> Provider · 60%
+            {open &&
+              (resolved && providerBps != null ? (
+                <Split amount={m.amount} bps={providerBps} />
+              ) : (
+                <div className="milestone-details">
+                  {illustrative && (
+                    <p>Illustrative service · Stored Testnet example</p>
+                  )}
+                  {released && (
+                    <p>
+                      {m.proofHash
+                        ? "Sample proof hash · " + m.proofHash
+                        : "Sample proof hash unavailable"}
                     </p>
-                    <p className="font-display text-[20px] font-extrabold tabular-nums">3 XLM</p>
-                  </div>
-                  <div>
-                    <p className="text-secondary">
-                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-secondary" /> Client · 40%
-                    </p>
-                    <p className="font-display text-[20px] font-extrabold tabular-nums">2 XLM</p>
-                  </div>
+                  )}
+                  {m.dueLedger > 0 && <p>Due ledger {m.dueLedger}</p>}
+                  {resolved && <p>Resolution allocation unavailable</p>}
+                  {!released && !resolved && !m.dueLedger && (
+                    <p>Awaiting ledger details</p>
+                  )}
                 </div>
-              </div>
-            )}
+              ))}
           </article>
         );
       })}

@@ -1,3 +1,5 @@
+import { curatedAgreement11View } from "./curated-agreements";
+import { isCuratedAgreement11Scope } from "./curated-chain-scope";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { resolveOnChainEventCount, formatContractHeadLabel } from "./contract-head";
@@ -45,10 +47,17 @@ describe("formatContractHeadLabel", () => {
         agent: "",
         arbiter: "",
         milestones: [],
-        auditHead: "a4ddf7f3ded9b3363e9231c4c58f350d8d5f92e676d239147bb493b1a788e6beb2",
+        auditHead: "a4ddf7f3afdd82e1ad75c238cda901708f510f388809da6abdd4621f97754468",
       },
       events: [],
     });
     assert.match(label ?? "", /Archived Testnet example/);
   });
+});
+it("only serves the archive for the original Testnet deployment", () => {
+  assert.equal(isCuratedAgreement11Scope({ agreementId: "11", contractId: "OTHER" }), false);
+  assert.equal(isCuratedAgreement11Scope({ agreementId: "11", network: "other" }), false);
+  const archive = curatedAgreement11View();
+  assert.equal(archive.auditHead, "a4ddf7f3afdd82e1ad75c238cda901708f510f388809da6abdd4621f97754468");
+  assert.deepEqual(archive.milestones.map(m => m.dueLedger), [7425942, 6425945]);
 });
