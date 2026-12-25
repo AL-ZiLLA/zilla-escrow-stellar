@@ -46,7 +46,9 @@ export default function RootLayout({
   if (isPublicNetwork) {
     return (
       <html lang="en" className="dark">
-        <body className={`${inter.variable} ${interTight.variable} ${plexMono.variable} font-sans`}>
+        <body
+          className={`${inter.variable} ${interTight.variable} ${plexMono.variable} font-sans`}
+        >
           <NetworkBlocked reason="Refusing to serve Zilla Escrow on PUBLIC/mainnet." />
         </body>
       </html>
@@ -59,8 +61,8 @@ export default function RootLayout({
         className={`${inter.variable} ${interTight.variable} ${plexMono.variable} min-h-screen bg-ink font-sans text-primary antialiased`}
       >
         <SiteHeader backendMode={backend} />
-        <main className="mx-auto w-full max-w-[1672px] px-[2.8%] py-3 md:py-4 min-w-0">{children}</main>
-        <footer className="border-t border-line px-4 py-4 text-[13px] text-secondary">
+        <main className="page">{children}</main>
+        <footer className="site-footer">
           <div className="mx-auto flex max-w-[1672px] flex-wrap items-center justify-between gap-2 min-w-0">
             <span>Stellar Testnet · No real funds</span>
             <a
@@ -69,7 +71,8 @@ export default function RootLayout({
               rel="noreferrer"
               className="font-mono text-[12px] break-all hover:text-white"
             >
-              Soroban contract {CONTRACT_ID.slice(0, 8)}…{CONTRACT_ID.slice(-8)} ↗
+              Soroban contract {CONTRACT_ID.slice(0, 8)}…{CONTRACT_ID.slice(-8)}{" "}
+              ↗
             </a>
           </div>
         </footer>

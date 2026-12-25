@@ -1,16 +1,19 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { DemoPermalink } from "@/components/SiteHeader";
 import type { AgreementView, AuditEvent } from "@/lib/stellar/backend";
-import { agreementFinancials, agreementSettledLabel, allMilestonesTerminal } from "@/lib/demo/escrow-metrics";
+import {
+  agreementFinancials,
+  agreementSettledLabel,
+  allMilestonesTerminal,
+} from "@/lib/demo/escrow-metrics";
 import { MilestonesPanel } from "./MilestonesPanel";
 import { TransactionReceiptsRail } from "./TransactionReceiptsRail";
-import type { VaultMotionCue, VaultPose } from "@/components/vault/VaultScene";
-
-const VaultScene = dynamic(() => import("@/components/vault/VaultScene").then((m) => m.VaultScene), {
-  ssr: false,
-  loading: () => <div className="aspect-square min-h-[140px] w-full bg-transparent" />,
-});
+import {
+  VaultScene,
+  type VaultMotionCue,
+  type VaultPose,
+} from "@/components/vault/VaultScene";
 
 export function EscrowWorkspaceLayout({
   agreement,
@@ -45,66 +48,123 @@ export function EscrowWorkspaceLayout({
   const settled = agreementSettledLabel(agreement);
   const isSettled = allMilestonesTerminal(agreement);
 
+  const resolved = agreement.milestones.find((m) => m.status === "resolved");
+  const splits = new Map<number, number>();
+  const known = agreement.milestones.every((m) => {
+    if (m.status !== "resolved") return true;
+    const receipt = events.find(
+      (e) =>
+        e.action === "resolved" &&
+        e.milestoneIndex === m.index &&
+        e.txHash &&
+        !e.simulated,
+    );
+    // Compatibility with the original, fixed 60/40 showcase until its
+    // event producer provides the confirmed basis points on each milestone.
+    const bps =
+      "providerBps" in m
+        ? m.providerBps
+        : (illustrative && agreement.id === "11" && m.index === 1) ||
+            receipt?.detail === "Arbiter split 60/40"
+          ? 6000
+          : undefined;
+    if (
+      typeof bps !== "number" ||
+      !Number.isInteger(bps) ||
+      bps < 0 ||
+      bps > 10000
+    )
+      return false;
+    splits.set(m.index, bps);
+    return true;
+  });
+  const proof = events.find(
+    (e) => e.action === "proof" && e.milestoneIndex === 0 && !e.simulated,
+  )?.txHash;
+  const simulated = events.some((e) => e.simulated);
+  const closed = isSettled && fin.heldNum === 0 && vaultPose === "settled";
+  const completion =
+    closed &&
+    !simulated &&
+    known &&
+    agreement.milestones.length > 0 &&
+    agreement.milestones.every((m) =>
+      events.some(
+        (e) =>
+          e.txHash && e.action === m.status && e.milestoneIndex === m.index,
+      ),
+    );
+  // Cues can arrive before a confirmed row (for example during policy reads).
+  // Use the newest receipt to gate the effect. Inspectors always pass idle.
+  const latest = events[0];
+  let cue: VaultMotionCue = "idle";
+  if (vaultMotion !== "idle" && !simulated) {
+    if (vaultMotion === "run_accept" && !latest) cue = "run_accept";
+    else if (completion && vaultMotion === "close_900") cue = "close_900";
+    else if (!closed && latest?.txHash) {
+      if (latest.action === "funded") cue = "fund_pulse";
+      if (latest.action === "proof" && latest.milestoneIndex === 0)
+        cue = "proof_orbit";
+    }
+  }
+  const amounts = [
+    ["Total funded", fin.fundedNum],
+    ["Paid to provider", known ? fin.providerNum : null],
+    ["Returned to client", known ? fin.clientNum : null],
+    ["In escrow", fin.heldNum],
+  ] as const;
+
   return (
-    <div className="min-w-0 space-y-5 pb-24 lg:pb-4">
-      <div aria-live="polite" className="sr-only">
+    <div className="workspace" data-terminal={closed}>
+      {!simulated && <DemoPermalink id={agreement.id} />}
+      <div className="sr-only" aria-live="polite">
         {liveRegion}
       </div>
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="font-display text-[40px] font-extrabold leading-tight text-white max-md:text-[28px]">
-            Agreement #{agreement.id}
-          </h1>
+      <header className="agreement-heading">
+        <div>
+          <h1>Agreement #{agreement.id}</h1>
           {statusPill ?? (
-            <span className="inline-flex items-center gap-1 text-[15px] font-semibold text-mint">
-              <span aria-hidden>✓</span> {settled}
+            <span className={closed && !simulated ? "success" : "pending"}>
+              {closed && !simulated && <i className="check" />}
+              {simulated ? "Simulated · " : ""}
+              {settled}
             </span>
           )}
         </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        {actions && <div className="agreement-actions">{actions}</div>}
       </header>
-      {contractHeadLabel && (
-        <p className="-mt-2 break-all font-mono text-[12px] text-secondary">{contractHeadLabel}</p>
-      )}
-
-      <section className="grid min-w-0 gap-0 overflow-hidden rounded-2xl border border-line bg-graphite md:grid-cols-[minmax(0,280px)_1fr]">
-        <div className="flex items-center justify-center overflow-hidden bg-graphite px-2 py-4">
-          <VaultScene
-            pose={vaultPose}
-            motionCue={vaultMotion}
-            compact={vaultPose === "settled"}
-            stage="graphite"
-            className="w-full max-w-[220px]"
-          />
-        </div>
-        <div className="grid min-w-0 grid-cols-2 md:grid-cols-4">
-          {[
-            { label: "Total funded", value: `${fin.fundedNum} XLM` },
-            { label: "Paid to provider", value: `${fin.providerNum} XLM` },
-            { label: "Returned to client", value: `${fin.clientNum} XLM` },
-            { label: "In escrow", value: `${fin.heldNum} XLM` },
-          ].map((cell, i) => (
-            <div
-              key={cell.label}
-              className={`min-w-0 px-4 py-4 ${i > 0 ? "md:border-l md:border-line/70" : ""} ${i % 2 === 1 ? "border-l border-line/70 md:border-l-0" : ""}`}
-            >
-              <p className="text-[12px] text-secondary">{cell.label}</p>
-              <p className="font-display text-[32px] font-extrabold tabular-nums text-white max-md:text-[26px]">
-                {cell.value}
-              </p>
+      <section className="financials panel" aria-label="Settlement totals">
+        <VaultScene
+          pose={
+            closed ? "settled" : vaultPose === "settled" ? "running" : vaultPose
+          }
+          motionCue={cue}
+          receiptKey={
+            agreement.id + "-" + latest?.action + "-" + latest?.txHash
+          }
+          stage="graphite"
+        />
+        <dl>
+          {amounts.map(([label, n]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className={String(n).length > 4 ? "long" : ""}>
+                {n == null ? "—" : n + " XLM"}
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       </section>
-
-      {children}
-
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {!known && <p className="pending">Resolution allocation unavailable</p>}
+      {!closed && children}
+      <div className="settlement-grid">
         <MilestonesPanel
+          key={agreement.id + "-" + closed}
           agreement={agreement}
           illustrative={illustrative}
-          proofTxHash={proofTxHash}
-          defaultExpanded={illustrative ? 1 : 0}
+          proofTxHash={proof === proofTxHash ? proof : undefined}
+          defaultExpanded={closed && resolved ? resolved.index : 0}
+          splits={splits}
         />
         <TransactionReceiptsRail
           events={events}
@@ -115,6 +175,8 @@ export function EscrowWorkspaceLayout({
           onChainEventCount={agreement.eventSeq ?? confirmedOnChainCount}
         />
       </div>
+      {contractHeadLabel && <p className="head-label">{contractHeadLabel}</p>}
+      {closed && children && <div className="after-settlement">{children}</div>}
     </div>
   );
 }
