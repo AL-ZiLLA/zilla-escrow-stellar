@@ -17,10 +17,16 @@ export async function fetchCurrentLedger(): Promise<number> {
   return latest.sequence;
 }
 
-export async function waitForLedgerPastDue(dueLedger: number, maxWaitMs = 120_000): Promise<void> {
+export async function waitForLedgerPastDue(
+  dueLedger: number,
+  maxWaitMs = 120_000,
+  onLedger?: (sequence: number) => boolean,
+  readLedger = fetchCurrentLedger,
+): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < maxWaitMs) {
-    const seq = await fetchCurrentLedger();
+    const seq = await readLedger();
+    if (onLedger && !onLedger(seq)) throw new Error("Demo run retired");
     if (seq > dueLedger) return;
     await new Promise((r) => setTimeout(r, 5_000));
   }

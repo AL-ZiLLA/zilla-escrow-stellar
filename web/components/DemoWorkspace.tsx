@@ -34,7 +34,7 @@ import {
   SorobanBackend,
   sorobanReachable,
 } from "@/lib/stellar/soroban-backend";
-import { fetchCurrentLedger } from "@/lib/stellar/invoke";
+import { waitForLedgerPastDue } from "@/lib/stellar/invoke";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 import { contractUrl } from "@/lib/stellar/explorer";
 import { fetchTxLedger } from "@/lib/stellar/tx-ledger";
@@ -98,6 +98,7 @@ export function DemoWorkspace({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [ledgerWatch, setLedgerWatch] = useState<LedgerWatch | null>(null);
   const runCoordinator = useRef(createRunCoordinator());
+  const headReads = useRef(createRunCoordinator());
   const runStartedAt = useRef<number | null>(null);
   const terminalCloseKey = useRef<string | null>(null);
   const autoStarted = useRef(false);
@@ -156,11 +157,13 @@ export function DemoWorkspace({
   );
 
   const refreshContractHead = useCallback(async (id: string, forRunId: number): Promise<number | null> => {
-    if (!CONTRACT_ID) return null;
+    if (!CONTRACT_ID || !runCoordinator.current.isCurrent(forRunId)) return null;
+    const read = headReads.current.beginRun();
+    const current = () => runCoordinator.current.isCurrent(forRunId) && headReads.current.isCurrent(read);
     setContractHeadPending(true);
     try {
       const view = await fetchAgreementFromChain(CONTRACT_ID, id);
-      if (!runCoordinator.current.isCurrent(forRunId)) return null;
+      if (!current()) return null;
       if (view?.auditHead) {
         const seq = view.eventSeq ?? 0;
         setContractHead({ head: view.auditHead, seq });
@@ -169,10 +172,10 @@ export function DemoWorkspace({
       setContractHead(null);
       return null;
     } catch {
-      if (runCoordinator.current.isCurrent(forRunId)) setContractHead(null);
+      if (current()) setContractHead(null);
       return null;
     } finally {
-      if (runCoordinator.current.isCurrent(forRunId)) setContractHeadPending(false);
+      if (current()) setContractHeadPending(false);
     }
   }, []);
 
@@ -209,12 +212,18 @@ export function DemoWorkspace({
       forRunId: number,
     ) => {
       if (!runCoordinator.current.isCurrent(forRunId)) return;
+      if (s.liveChain && s.agreementId) {
+        // Retire in-flight reads as soon as a newer receipt reaches the screen.
+        headReads.current.beginRun();
+        setContractHead(null);
+        setContractHeadPending(true);
+      }
       setState(s);
       if (policyUpdate) {
         setPolicyByMilestone((prev) => ({ ...prev, [policyUpdate.milestone]: policyUpdate.policy }));
       }
       await syncAgreementView(s, forRunId);
-      if (s.liveChain && s.agreementId) void refreshContractHead(s.agreementId, forRunId);
+      if (s.liveChain && s.agreementId && !allMilestonesTerminal(s.agreement)) void refreshContractHead(s.agreementId, forRunId);
     },
     [refreshContractHead, syncAgreementView],
   );
@@ -321,6 +330,7 @@ export function DemoWorkspace({
       if (!tryAcquireDemoLock()) return;
       const runId = beginRunRetire();
       setPhase("timeout_running");
+      setSetupStep("Preparing timeout agreement…");
       setError(null);
       setVaultMotion("run_accept");
       try {
@@ -328,6 +338,7 @@ export function DemoWorkspace({
         const idx = 1;
         if (backend.name !== "soroban") {
           setError("Timeout refund requires live Soroban testnet.");
+          setSetupStep(null);
           setPhase("error");
           return;
         }
@@ -386,23 +397,14 @@ export function DemoWorkspace({
 
         const due = created.dueLedgers?.[idx] ?? s.agreement.milestones[idx]!.dueLedger;
         const fundedLedger = f1.txHash ? await fetchTxLedger(f1.txHash) : undefined;
-        setLedgerWatch({
-          fundedLedger,
-          dueLedger: due,
-          currentLedger: await fetchCurrentLedger(),
-        });
-
+        setLedgerWatch({ fundedLedger, dueLedger: due });
         setSetupStep(`Waiting for ledger past due (${due})…`);
-        const waitStart = Date.now();
-        while (Date.now() - waitStart < 600_000) {
-          if (!runCoordinator.current.isCurrent(runId)) return;
-          const current = await fetchCurrentLedger();
-          setLedgerWatch((prev) =>
-            prev ? { ...prev, currentLedger: current } : { dueLedger: due, currentLedger: current },
-          );
-          if (current > due) break;
-          await new Promise((r) => setTimeout(r, 5_000));
-        }
+        await waitForLedgerPastDue(due, 600_000, (currentLedger) => {
+          if (!runCoordinator.current.isCurrent(runId)) return false;
+          setLedgerWatch({ fundedLedger, dueLedger: due, currentLedger });
+          return true;
+        });
+        if (!runCoordinator.current.isCurrent(runId)) return;
 
         setSetupStep("Refunding milestone 2…");
         const ref = await backend.refundMilestone(created.agreementId, idx);
@@ -419,6 +421,7 @@ export function DemoWorkspace({
         setPhase("done");
         setSetupStep(null);
       } catch (e) {
+        setSetupStep(null);
         setPhase("error");
         setError(e instanceof Error ? e.message : "Timeout refund failed");
       } finally {
@@ -445,6 +448,7 @@ export function DemoWorkspace({
       const backend = await resolveBackend(b);
       await runMainScript(b, backend, runId);
     } catch (e) {
+      setSetupStep(null);
       setPhase("error");
       setError(e instanceof Error ? e.message : "Demo failed");
     } finally {
@@ -628,11 +632,11 @@ export function DemoWorkspace({
   const confirmedCount = state?.events.filter((e) => e.txHash && !e.simulated).length ?? 0;
 
   const contractHeadLabel = liveMode
-    ? contractHead
+    ? contractHead && contractHead.seq === confirmedCount
       ? `Contract head read · ${contractHead.seq} events · ${contractHead.head.slice(0, 8)}…`
-      : contractHeadPending
-        ? "Contract head read pending…"
-        : undefined
+      : contractHeadPending || (contractHead && busy)
+        ? "Reading contract head…"
+        : "Contract head unavailable for these receipts"
     : simulatedMode
       ? "Local log only — simulated backend"
       : undefined;
@@ -668,12 +672,12 @@ export function DemoWorkspace({
               onClick={() => void launch()}
               className="min-h-11 rounded-lg bg-cta-red px-5 py-2.5 text-[15px] font-semibold text-white disabled:opacity-50"
             >
-              {phase === "funding" ? setupStep ?? "Setting up…" : "Run Testnet demo"}
+              {busy ? setupStep ?? "Setting up…" : "Run Testnet demo"}
             </button>
           }
         >
           <div className="rounded-xl border border-line bg-graphite/40 p-4 text-[14px] text-secondary">
-            {phase === "funding" && (
+            {busy && (
               <p role="status" className="text-amber">
                 {setupStep ?? "Setting up four Testnet accounts"}
                 {runStartedAt.current !== null ? ` · ${elapsedSec}s` : ""}
