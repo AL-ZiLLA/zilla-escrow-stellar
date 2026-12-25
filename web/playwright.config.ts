@@ -6,6 +6,7 @@ const xlmSac = process.env.NEXT_PUBLIC_XLM_SAC_ADDRESS || testnet.nativeXlmSac |
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: process.env.CI ? ["**/report-live-ids.spec.ts", "**/screenshots.spec.ts"] : [],
   fullyParallel: true,
   workers: process.env.CI ? 4 : undefined,
   forbidOnly: !!process.env.CI,
@@ -15,10 +16,12 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "npm run dev -- --port 3000",
+    command: process.env.CI
+      ? "npm run start -- --port 3000"
+      : "npm run dev -- --port 3000",
     url: "http://127.0.0.1:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    timeout: process.env.CI ? 60_000 : 120_000,
     env: {
       ...process.env,
       NEXT_PUBLIC_CONTRACT_ID: contractId,

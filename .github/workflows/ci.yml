@@ -60,11 +60,16 @@ jobs:
         working-directory: web
       - run: npm run test:unit
         working-directory: web
+      - run: npm run build
+        working-directory: web
+        env:
+          NEXT_PUBLIC_STELLAR_NETWORK: testnet
+          NEXT_PUBLIC_RPC_URL: https://soroban-testnet.stellar.org
+          NEXT_PUBLIC_HORIZON_URL: https://horizon-testnet.stellar.org
+          ESCROW_BACKEND: soroban
       - run: npx playwright install chromium
         working-directory: web
       - run: npm run test:e2e
-        working-directory: web
-      - run: npm run build
         working-directory: web
         env:
           NEXT_PUBLIC_STELLAR_NETWORK: testnet
