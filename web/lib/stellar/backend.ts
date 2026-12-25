@@ -53,6 +53,8 @@ export interface AgreementView {
     status: MilestoneStatus;
     dueLedger: number;
     proofHash?: string;
+    /** Basis points to provider when status is `resolved` (from confirmed split or curated example). */
+    providerBps?: number;
   }>;
   auditHead?: string;
   /** On-chain event counter from Soroban agreement storage */

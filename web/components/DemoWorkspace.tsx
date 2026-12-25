@@ -26,7 +26,6 @@ import {
   recordRefunded,
   recordReleased,
   recordResolved,
-  setMilestoneStatus,
   type DemoState,
 } from "@/lib/demo/simulator";
 import {
@@ -35,9 +34,10 @@ import {
   SorobanBackend,
   sorobanReachable,
 } from "@/lib/stellar/soroban-backend";
-import { waitForLedgerPastDue } from "@/lib/stellar/invoke";
+import { fetchCurrentLedger } from "@/lib/stellar/invoke";
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 import { contractUrl } from "@/lib/stellar/explorer";
+import { fetchTxLedger } from "@/lib/stellar/tx-ledger";
 import { CONTRACT_ID } from "@/lib/design/tokens";
 import { tryAcquireDemoLock, releaseDemoLock } from "@/lib/demo/execution-lock";
 import {
@@ -56,6 +56,8 @@ import { PolicyGatePanel } from "./PolicyGatePanel";
 import { RoleSwitcher } from "./RoleSwitcher";
 import { FallbackNotice } from "./FallbackNotice";
 import type { VaultMotionCue, VaultPose } from "@/components/vault/VaultScene";
+import { createRunCoordinator } from "@/lib/demo/run-coordinator";
+import { resolveProofTxHash } from "@/lib/demo/proof-link";
 
 type Phase =
   | "idle"
@@ -63,8 +65,14 @@ type Phase =
   | "running"
   | "done"
   | "error"
-  | "policy_demo"
   | "timeout_running";
+
+type LedgerWatch = {
+  fundedLedger?: number;
+  dueLedger: number;
+  currentLedger?: number;
+  refundLedger?: number;
+};
 
 export function DemoWorkspace({
   autoRun,
@@ -86,14 +94,55 @@ export function DemoWorkspace({
   const [agreementId, setAgreementId] = useState<string | null>(null);
   const [vaultMotion, setVaultMotion] = useState<VaultMotionCue>("idle");
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
-  const policySnapshot = useRef<{ state: DemoState; events: DemoState["events"] } | null>(null);
+  const [policyDemoOpen, setPolicyDemoOpen] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [ledgerWatch, setLedgerWatch] = useState<LedgerWatch | null>(null);
+  const runCoordinator = useRef(createRunCoordinator());
   const runStartedAt = useRef<number | null>(null);
+  const terminalCloseKey = useRef<string | null>(null);
   const autoStarted = useRef(false);
 
   const role = state?.role ?? "client";
   const activeIndex = state?.activeMilestone ?? 0;
   const scopeHex = useMemo(
     () => Array.from(scopeHashDemo()).map((b) => b.toString(16).padStart(2, "0")).join(""),
+    [],
+  );
+
+  const beginRunRetire = useCallback(() => {
+    const runId = runCoordinator.current.beginRun();
+    setAgreementId(null);
+    setState(null);
+    setLiveAnnouncement("");
+    setSetupStep(null);
+    setContractHead(null);
+    setContractHeadPending(false);
+    setVaultMotion("idle");
+    setPolicyDemoOpen(false);
+    setLedgerWatch(null);
+    terminalCloseKey.current = null;
+    clearPolicyForContextInner();
+    runStartedAt.current = Date.now();
+    setElapsedSec(0);
+    return runId;
+  }, []);
+
+  const clearPolicyForContextInner = () => setPolicyByMilestone({});
+
+  const clearPolicyForContext = useCallback(() => {
+    clearPolicyForContextInner();
+  }, []);
+
+  const maybeTriggerClose900 = useCallback(
+    (runId: number, id: string, terminalTxHash: string | undefined, s: DemoState) => {
+      if (!runCoordinator.current.isCurrent(runId)) return;
+      const fin = agreementFinancials(s.agreement);
+      if (fin.heldNum !== 0 || !allMilestonesTerminal(s.agreement)) return;
+      const key = `${id}:${terminalTxHash ?? "local"}`;
+      if (terminalCloseKey.current === key) return;
+      terminalCloseKey.current = key;
+      setVaultMotion("close_900");
+    },
     [],
   );
 
@@ -106,22 +155,26 @@ export function DemoWorkspace({
     [backendMode],
   );
 
-  const refreshContractHead = useCallback(async (id: string) => {
+  const refreshContractHead = useCallback(async (id: string, forRunId: number) => {
     if (!CONTRACT_ID) return;
     setContractHeadPending(true);
     try {
       const view = await fetchAgreementFromChain(CONTRACT_ID, id);
+      if (!runCoordinator.current.isCurrent(forRunId)) return;
       if (view?.auditHead) {
         setContractHead({ head: view.auditHead, seq: view.eventSeq ?? 0 });
+      } else {
+        setContractHead(null);
       }
     } catch {
-      setContractHead(null);
+      if (runCoordinator.current.isCurrent(forRunId)) setContractHead(null);
     } finally {
-      setContractHeadPending(false);
+      if (runCoordinator.current.isCurrent(forRunId)) setContractHeadPending(false);
     }
   }, []);
 
-  const syncAgreementView = useCallback(async (s: DemoState) => {
+  const syncAgreementView = useCallback(async (s: DemoState, forRunId: number) => {
+    if (!runCoordinator.current.isCurrent(forRunId)) return;
     try {
       await fetch("/api/demo/agreement", {
         method: "POST",
@@ -134,23 +187,24 @@ export function DemoWorkspace({
   }, []);
 
   const applyState = useCallback(
-    async (s: DemoState, policyUpdate: { milestone: number; policy: PolicyCheck | null } | null) => {
+    async (
+      s: DemoState,
+      policyUpdate: { milestone: number; policy: PolicyCheck | null } | null,
+      forRunId: number,
+    ) => {
+      if (!runCoordinator.current.isCurrent(forRunId)) return;
       setState(s);
       if (policyUpdate) {
         setPolicyByMilestone((prev) => ({ ...prev, [policyUpdate.milestone]: policyUpdate.policy }));
       }
-      await syncAgreementView(s);
-      if (s.liveChain && s.agreementId) void refreshContractHead(s.agreementId);
+      await syncAgreementView(s, forRunId);
+      if (s.liveChain && s.agreementId) void refreshContractHead(s.agreementId, forRunId);
     },
     [refreshContractHead, syncAgreementView],
   );
 
-  const clearPolicyForContext = useCallback(() => {
-    setPolicyByMilestone({});
-  }, []);
-
   const runMainScript = useCallback(
-    async (keys: DemoKeyBundle, backend: EscrowBackend) => {
+    async (keys: DemoKeyBundle, backend: EscrowBackend, runId: number) => {
       const onLive = backend.name === "soroban";
       setLiveMode(onLive);
       setSimulatedMode(backend.name === "simulated");
@@ -159,7 +213,7 @@ export function DemoWorkspace({
       let s = createInitialDemoState(keys);
       s.liveChain = onLive;
 
-      setSetupStep("Agreement created");
+      setSetupStep("Creating agreement…");
       const created = await backend.createDemoAgreement({
         provider: keys.provider,
         client: keys.client,
@@ -170,79 +224,87 @@ export function DemoWorkspace({
         dueLedgers: [],
         dueProfile: "standard",
       });
+      if (!runCoordinator.current.isCurrent(runId)) return;
       setAgreementId(created.agreementId);
       s = withAgreementId(s, created.agreementId);
       if (created.dueLedgers) s = withMilestoneDueLedgers(s, created.dueLedgers);
       s = await recordCreated(s, created.txHash);
-      await applyState(s, null);
-
-      setSetupStep("Scope accepted");
+      await applyState(s, null, runId);
+      setSetupStep("Accepting scope…");
       const acc = await backend.acceptAgreement(created.agreementId, keys.client, scopeHex);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordAccepted(s, acc.txHash);
-      await applyState(s, null);
+      await applyState(s, null, runId);
 
-      setSetupStep("Milestone 1 funded");
+      setSetupStep("Funding milestone 1…");
       const f1 = await backend.fundMilestone(created.agreementId, 0);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordFunded(s, 0, f1.txHash);
       setVaultMotion("fund_pulse");
-      await applyState(s, null);
+      await applyState(s, null, runId);
 
       const proof = Array.from(proofHashDemo(1))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-      setSetupStep("Proof submitted");
+      setSetupStep("Submitting proof…");
       const pr = await backend.submitProof(created.agreementId, 0, proof);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordProof(s, 0, pr.txHash);
       setVaultMotion("proof_orbit");
       const pol = onLive ? await backend.checkPolicy(created.agreementId, 0) : policyPass();
-      await applyState(s, { milestone: 0, policy: pol });
+      await applyState(s, { milestone: 0, policy: pol }, runId);
 
-      setSetupStep("Milestone 1 released");
+      setSetupStep("Releasing milestone 1…");
       const rel = await backend.releaseMilestone(created.agreementId, 0);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordReleased(s, 0, rel.txHash);
-      await applyState(s, { milestone: 0, policy: null });
+      await applyState(s, { milestone: 0, policy: null }, runId);
 
-      setSetupStep("Milestone 2 funded");
+      setSetupStep("Funding milestone 2…");
       const f2 = await backend.fundMilestone(created.agreementId, 1);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordFunded(s, 1, f2.txHash);
-      await applyState(s, null);
+      await applyState(s, null, runId);
 
       if (backend.name === "claimable") {
         s = appendClaimableFallbackNote(s);
-        await applyState(s, null);
+        await applyState(s, null, runId);
         setPhase("done");
+        setSetupStep(null);
         return;
       }
 
-      setSetupStep("Dispute opened");
+      setSetupStep("Opening dispute…");
       const disp = await backend.openDispute(created.agreementId, 1, proof);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordDisputed(s, 1, disp.txHash);
-      await applyState(s, { milestone: 1, policy: null });
+      await applyState(s, { milestone: 1, policy: null }, runId);
 
-      setSetupStep("Dispute resolved");
+      setSetupStep("Resolving dispute…");
       const res = await backend.resolveDispute(created.agreementId, 1, 6000);
-      s = await recordResolved(s, 1, res.txHash);
+      if (!runCoordinator.current.isCurrent(runId)) return;
+      s = await recordResolved(s, 1, res.txHash, 6000);
       const fin = agreementFinancials(s.agreement);
       if (onLive && fin.heldNum === 0 && allMilestonesTerminal(s.agreement)) {
         setLiveAnnouncement(
           `Settled. Paid ${fin.providerNum} XLM to provider and ${fin.clientNum} XLM returned to client.`,
         );
-        setVaultMotion("close_900");
+        maybeTriggerClose900(runId, created.agreementId, res.txHash, s);
       }
-      await applyState(s, { milestone: 1, policy: null });
+      await applyState(s, { milestone: 1, policy: null }, runId);
       setPhase("done");
       setSetupStep(null);
     },
-    [applyState, clearPolicyForContext, scopeHex],
+    [applyState, clearPolicyForContext, maybeTriggerClose900, scopeHex],
   );
 
   const runTimeoutRefund = useCallback(
     async (keys: DemoKeyBundle) => {
       if (!tryAcquireDemoLock()) return;
+      const runId = beginRunRetire();
       setPhase("timeout_running");
       setError(null);
-      clearPolicyForContext();
-      policySnapshot.current = null;
+      setVaultMotion("run_accept");
       try {
         const backend = await resolveBackend(keys);
         const idx = 1;
@@ -251,7 +313,8 @@ export function DemoWorkspace({
           setPhase("error");
           return;
         }
-        setSetupStep("Creating timeout agreement");
+        setLiveMode(true);
+        setSetupStep("Creating timeout agreement…");
         const created = await backend.createDemoAgreement({
           provider: keys.provider,
           client: keys.client,
@@ -262,36 +325,77 @@ export function DemoWorkspace({
           dueLedgers: [],
           dueProfile: "timeout",
         });
+        if (!runCoordinator.current.isCurrent(runId)) return;
         setAgreementId(created.agreementId);
         let s = withAgreementId(createInitialDemoState(keys), created.agreementId);
         s.liveChain = true;
-        setLiveMode(true);
         if (created.dueLedgers) s = withMilestoneDueLedgers(s, created.dueLedgers);
         s = await recordCreated(s, created.txHash);
+        await applyState(s, null, runId);
+
+        setSetupStep("Accepting scope…");
         const acc = await backend.acceptAgreement(created.agreementId, keys.client, scopeHex);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordAccepted(s, acc.txHash);
+        await applyState(s, null, runId);
+
+        setSetupStep("Funding milestone 1…");
         const f0 = await backend.fundMilestone(created.agreementId, 0);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordFunded(s, 0, f0.txHash);
+        await applyState(s, null, runId);
+
         const proofM0 = Array.from(proofHashDemo(1))
           .map((b) => b.toString(16).padStart(2, "0"))
           .join("");
+        setSetupStep("Submitting proof…");
         const pr0 = await backend.submitProof(created.agreementId, 0, proofM0);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordProof(s, 0, pr0.txHash);
+        await applyState(s, null, runId);
+
+        setSetupStep("Releasing milestone 1…");
         const rel0 = await backend.releaseMilestone(created.agreementId, 0);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordReleased(s, 0, rel0.txHash);
-        setSetupStep("Milestone 2 funded (before due ledger)");
+        await applyState(s, null, runId);
+
+        setSetupStep("Funding milestone 2…");
         const f1 = await backend.fundMilestone(created.agreementId, idx);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordFunded(s, idx, f1.txHash);
-        await applyState(s, null);
+        await applyState(s, null, runId);
+
         const due = created.dueLedgers?.[idx] ?? s.agreement.milestones[idx]!.dueLedger;
-        setSetupStep(`Waiting for ledger past due (${due})`);
-        await waitForLedgerPastDue(due, 600_000);
+        const fundedLedger = f1.txHash ? await fetchTxLedger(f1.txHash) : undefined;
+        setLedgerWatch({
+          fundedLedger,
+          dueLedger: due,
+          currentLedger: await fetchCurrentLedger(),
+        });
+
+        setSetupStep(`Waiting for ledger past due (${due})…`);
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 600_000) {
+          if (!runCoordinator.current.isCurrent(runId)) return;
+          const current = await fetchCurrentLedger();
+          setLedgerWatch((prev) =>
+            prev ? { ...prev, currentLedger: current } : { dueLedger: due, currentLedger: current },
+          );
+          if (current > due) break;
+          await new Promise((r) => setTimeout(r, 5_000));
+        }
+
+        setSetupStep("Refunding milestone 2…");
         const ref = await backend.refundMilestone(created.agreementId, idx);
+        if (!runCoordinator.current.isCurrent(runId)) return;
         s = await recordRefunded(s, idx, ref.txHash);
+        const refundLedger = ref.txHash ? await fetchTxLedger(ref.txHash) : undefined;
+        setLedgerWatch((prev) => (prev ? { ...prev, refundLedger } : null));
         const fin = agreementFinancials(s.agreement);
         setLiveAnnouncement(`Refunded. ${fin.clientNum} XLM returned to client.`);
-        setVaultMotion("close_900");
-        await applyState(s, null);
+        maybeTriggerClose900(runId, created.agreementId, ref.txHash, s);
+        await applyState(s, null, runId);
         setPhase("done");
         setSetupStep(null);
       } catch (e) {
@@ -301,58 +405,32 @@ export function DemoWorkspace({
         releaseDemoLock();
       }
     },
-    [applyState, clearPolicyForContext, resolveBackend, scopeHex],
+    [applyState, beginRunRetire, maybeTriggerClose900, resolveBackend, scopeHex],
   );
-
-  const enterPolicyFailDemo = useCallback(() => {
-    if (!state || !bundle) return;
-    policySnapshot.current = { state, events: state.events };
-    clearPolicyForContext();
-    let s = setMilestoneStatus(state, 1, "funded");
-    s = { ...s, activeMilestone: 1 };
-    const pol = policyFailMissingProof();
-    setState(s);
-    setPolicyByMilestone({ 1: pol });
-    setPhase("policy_demo");
-  }, [bundle, clearPolicyForContext, state]);
-
-  const exitPolicyFailDemo = useCallback(() => {
-    const snap = policySnapshot.current;
-    if (snap) {
-      setState(snap.state);
-      setPolicyByMilestone({});
-      setPhase("done");
-    } else {
-      setPhase(state ? "done" : "idle");
-    }
-    policySnapshot.current = null;
-  }, [state]);
 
   const launch = useCallback(async () => {
     if (!tryAcquireDemoLock()) return;
+    const runId = beginRunRetire();
     setError(null);
     setPhase("funding");
     setSetupStep("Setting up four Testnet accounts");
-    runStartedAt.current = Date.now();
-    clearPolicyForContext();
-    policySnapshot.current = null;
-    setContractHead(null);
     setVaultMotion("run_accept");
     try {
       const b = createDemoBundle();
       sessionStorage.setItem(DEMO_KEYS_STORAGE, JSON.stringify(b));
       await fundDemoAccounts(b);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       setBundle(b);
       setPhase("running");
       const backend = await resolveBackend(b);
-      await runMainScript(b, backend);
+      await runMainScript(b, backend, runId);
     } catch (e) {
       setPhase("error");
       setError(e instanceof Error ? e.message : "Demo failed");
     } finally {
       releaseDemoLock();
     }
-  }, [clearPolicyForContext, resolveBackend, runMainScript]);
+  }, [beginRunRetire, resolveBackend, runMainScript]);
 
   useEffect(() => {
     if (autoRun && phase === "idle" && !autoStarted.current) {
@@ -361,68 +439,164 @@ export function DemoWorkspace({
     }
   }, [autoRun, launch, phase]);
 
+  useEffect(() => {
+    const active =
+      phase === "running" || phase === "timeout_running" || phase === "funding" || phase === "done";
+    if (!active || runStartedAt.current === null) return;
+    const tick = () => {
+      setElapsedSec(Math.floor((Date.now() - runStartedAt.current!) / 1000));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
   const activeMilestone = state?.agreement.milestones[activeIndex];
   const policy = policyForMilestone(policyByMilestone, activeIndex);
   const disputedBlocking = state ? agreementHasOpenDispute(state.agreement) : false;
-  const busy = phase === "running" || phase === "funding" || phase === "timeout_running";
+  const busy =
+    phase === "running" || phase === "funding" || phase === "timeout_running" || policyDemoOpen;
+  const writesDisabled = busy || policyDemoOpen;
 
   const runManualFund = useCallback(async () => {
-    if (!bundle || !state || !canFund(role, activeMilestone?.status ?? "created", busy)) return;
+    if (!bundle || !state || !canFund(role, activeMilestone?.status ?? "created", writesDisabled)) return;
+    const runId = runCoordinator.current.current();
     const backend = await resolveBackend(bundle);
     const id = agreementId ?? state.agreementId;
     let s = state;
     const m = s.agreement.milestones[activeIndex]!;
+    setSetupStep(m.status === "created" ? "Accepting scope…" : "Funding milestone…");
     if (m.status === "created") {
       const acc = await backend.acceptAgreement(id, bundle.client, scopeHex);
+      if (!runCoordinator.current.isCurrent(runId)) return;
       s = await recordAccepted(s, acc.txHash);
+      await applyState(s, null, runId);
     }
     const f = await backend.fundMilestone(id, activeIndex);
+    if (!runCoordinator.current.isCurrent(runId)) return;
     s = await recordFunded(s, activeIndex, f.txHash);
-    await applyState(s, null);
-  }, [activeIndex, activeMilestone?.status, agreementId, applyState, bundle, busy, resolveBackend, role, scopeHex, state]);
+    setSetupStep(null);
+    await applyState(s, null, runId);
+  }, [
+    activeIndex,
+    activeMilestone?.status,
+    agreementId,
+    applyState,
+    bundle,
+    resolveBackend,
+    role,
+    scopeHex,
+    state,
+    writesDisabled,
+  ]);
 
   const runManualProof = useCallback(async () => {
-    if (!bundle || !state || !canSubmitProof(role, activeMilestone?.status ?? "created", busy)) return;
+    if (!bundle || !state || !canSubmitProof(role, activeMilestone?.status ?? "created", writesDisabled))
+      return;
+    const runId = runCoordinator.current.current();
+    setSetupStep("Submitting proof…");
     const backend = await resolveBackend(bundle);
     const id = agreementId ?? state.agreementId;
     const proof = Array.from(proofHashDemo(activeIndex + 1))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
     const pr = await backend.submitProof(id, activeIndex, proof);
+    if (!runCoordinator.current.isCurrent(runId)) return;
     const s = await recordProof(state, activeIndex, pr.txHash);
     const pol = liveMode ? await backend.checkPolicy(id, activeIndex) : policyPass();
-    await applyState(s, { milestone: activeIndex, policy: pol });
-  }, [activeIndex, activeMilestone?.status, agreementId, applyState, bundle, busy, liveMode, resolveBackend, role, state]);
+    setSetupStep(null);
+    await applyState(s, { milestone: activeIndex, policy: pol }, runId);
+  }, [
+    activeIndex,
+    activeMilestone?.status,
+    agreementId,
+    applyState,
+    bundle,
+    liveMode,
+    resolveBackend,
+    role,
+    state,
+    writesDisabled,
+  ]);
 
   const runManualRelease = useCallback(async () => {
-    if (!bundle || !state || !canRelease(role, activeMilestone?.status ?? "created", policy, busy, disputedBlocking)) return;
+    if (
+      !bundle ||
+      !state ||
+      !canRelease(role, activeMilestone?.status ?? "created", policy, writesDisabled, disputedBlocking)
+    )
+      return;
+    const runId = runCoordinator.current.current();
+    setSetupStep("Releasing milestone…");
     const backend = await resolveBackend(bundle);
     const id = agreementId ?? state.agreementId;
     const rel = await backend.releaseMilestone(id, activeIndex);
+    if (!runCoordinator.current.isCurrent(runId)) return;
     const s = await recordReleased(state, activeIndex, rel.txHash);
-    await applyState(s, { milestone: activeIndex, policy: null });
-  }, [activeIndex, activeMilestone?.status, agreementId, applyState, bundle, busy, disputedBlocking, policy, resolveBackend, role, state]);
+    setSetupStep(null);
+    await applyState(s, { milestone: activeIndex, policy: null }, runId);
+  }, [
+    activeIndex,
+    activeMilestone?.status,
+    agreementId,
+    applyState,
+    bundle,
+    disputedBlocking,
+    policy,
+    resolveBackend,
+    role,
+    state,
+    writesDisabled,
+  ]);
 
   const runManualDispute = useCallback(async () => {
-    if (!bundle || !state || !canDispute(role, activeMilestone?.status ?? "created", busy)) return;
+    if (!bundle || !state || !canDispute(role, activeMilestone?.status ?? "created", writesDisabled)) return;
+    const runId = runCoordinator.current.current();
+    setSetupStep("Opening dispute…");
     const backend = await resolveBackend(bundle);
     const id = agreementId ?? state.agreementId;
     const proof = Array.from(proofHashDemo(activeIndex + 1))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
     const disp = await backend.openDispute(id, activeIndex, proof);
+    if (!runCoordinator.current.isCurrent(runId)) return;
     const s = await recordDisputed(state, activeIndex, disp.txHash);
-    await applyState(s, { milestone: activeIndex, policy: null });
-  }, [activeIndex, activeMilestone?.status, agreementId, applyState, bundle, busy, resolveBackend, role, state]);
+    setSetupStep(null);
+    await applyState(s, { milestone: activeIndex, policy: null }, runId);
+  }, [
+    activeIndex,
+    activeMilestone?.status,
+    agreementId,
+    applyState,
+    bundle,
+    resolveBackend,
+    role,
+    state,
+    writesDisabled,
+  ]);
 
   const runManualResolve = useCallback(async () => {
-    if (!bundle || !state || !canResolve(role, activeMilestone?.status ?? "created", busy)) return;
+    if (!bundle || !state || !canResolve(role, activeMilestone?.status ?? "created", writesDisabled)) return;
+    const runId = runCoordinator.current.current();
+    setSetupStep("Resolving dispute…");
     const backend = await resolveBackend(bundle);
     const id = agreementId ?? state.agreementId;
     const res = await backend.resolveDispute(id, activeIndex, 6000);
-    const s = await recordResolved(state, activeIndex, res.txHash);
-    await applyState(s, { milestone: activeIndex, policy: null });
-  }, [activeIndex, activeMilestone?.status, agreementId, applyState, bundle, busy, resolveBackend, role, state]);
+    if (!runCoordinator.current.isCurrent(runId)) return;
+    const s = await recordResolved(state, activeIndex, res.txHash, 6000);
+    setSetupStep(null);
+    await applyState(s, { milestone: activeIndex, policy: null }, runId);
+  }, [
+    activeIndex,
+    activeMilestone?.status,
+    agreementId,
+    applyState,
+    bundle,
+    resolveBackend,
+    role,
+    state,
+    writesDisabled,
+  ]);
 
   const vaultPose: VaultPose = useMemo(() => {
     if (!state) return "exploded";
@@ -441,6 +615,11 @@ export function DemoWorkspace({
         : undefined
     : simulatedMode
       ? "Local log only — simulated backend"
+      : undefined;
+
+  const proofTx =
+    state && agreementId
+      ? resolveProofTxHash({ contractId: CONTRACT_ID, agreementId, events: state.events })
       : undefined;
 
   if (!state) {
@@ -477,6 +656,7 @@ export function DemoWorkspace({
             {phase === "funding" && (
               <p role="status" className="text-amber">
                 {setupStep ?? "Setting up four Testnet accounts"}
+                {runStartedAt.current !== null ? ` · ${elapsedSec}s` : ""}
               </p>
             )}
             {phase === "idle" && <p>Launch a fresh standard agreement or use Run Testnet demo from the header.</p>}
@@ -499,6 +679,25 @@ export function DemoWorkspace({
           {agreementId}
         </span>
       )}
+      {ledgerWatch && (
+        <div
+          className="rounded-lg border border-line bg-ink/80 px-3 py-2 font-mono text-[12px] text-secondary"
+          data-testid="timeout-ledger-watch"
+        >
+          Due ledger {ledgerWatch.dueLedger}
+          {ledgerWatch.fundedLedger !== undefined && ` · Funded at ${ledgerWatch.fundedLedger}`}
+          {ledgerWatch.currentLedger !== undefined && ` · Current ${ledgerWatch.currentLedger}`}
+          {ledgerWatch.refundLedger !== undefined && ` · Refund at ${ledgerWatch.refundLedger}`}
+          {ledgerWatch.fundedLedger !== undefined &&
+            ledgerWatch.refundLedger !== undefined &&
+            !(
+              ledgerWatch.fundedLedger < ledgerWatch.dueLedger &&
+              ledgerWatch.dueLedger < ledgerWatch.refundLedger
+            ) && (
+              <span className="text-soft-red"> · Ledger ordering mismatch — funding deadline may have been missed</span>
+            )}
+        </div>
+      )}
       <EscrowWorkspaceLayout
         agreement={state.agreement}
         events={state.events}
@@ -507,7 +706,7 @@ export function DemoWorkspace({
         confirmedOnChainCount={confirmedCount}
         contractHeadLabel={contractHeadLabel}
         liveRegion={liveAnnouncement}
-        proofTxHash={state.events.find((e) => e.action === "proof" && e.milestoneIndex === 0)?.txHash}
+        proofTxHash={proofTx}
         actions={
           <>
             <a
@@ -534,14 +733,15 @@ export function DemoWorkspace({
             <RoleSwitcher
               value={role}
               onChange={(r: EscrowRole) => {
-                if (!state) return;
+                if (!state || policyDemoOpen) return;
                 clearPolicyForContext();
                 setState({ ...state, role: r, activeMilestone: r === "agent" ? 0 : state.activeMilestone });
               }}
             />
             <select
-              className="min-h-11 rounded-lg border border-line bg-ink px-3 text-[14px]"
+              className="min-h-11 rounded-lg border border-line bg-ink px-3 text-[14px] disabled:opacity-50"
               value={activeIndex}
+              disabled={policyDemoOpen}
               aria-label="Active milestone"
               onChange={(e) => {
                 const idx = Number(e.target.value);
@@ -556,82 +756,89 @@ export function DemoWorkspace({
               ))}
             </select>
           </div>
-          {phase === "policy_demo" ? (
-            <div className="space-y-2">
-              <p className="text-[14px] font-semibold text-soft-red">Simulated missing-proof example (code 9)</p>
-              <p className="text-[13px] text-secondary">
-                Illustrative policy gate only — not a failed on-chain transaction. Writes disabled.
+          <div className="space-y-2">
+            {(setupStep || phase === "running" || phase === "timeout_running") && (
+              <p role="status" className="text-[13px] text-amber">
+                {setupStep ?? "Running Testnet flow…"} · {elapsedSec}s
               </p>
-              <PolicyGatePanel policy={policyByMilestone[1] ?? null} />
-              <button type="button" className="min-h-11 rounded-lg border border-line px-4" onClick={exitPolicyFailDemo}>
-                Back to live receipts
+            )}
+            {phase === "done" && !setupStep && (
+              <p role="status" className="text-[13px] text-mint">
+                Demo complete — {confirmedCount} Testnet receipts confirmed
+                {liveMode ? "" : " (simulated rows labeled separately)"}.
+              </p>
+            )}
+            {!policyDemoOpen && policy && activeMilestone && !isTerminal(activeMilestone.status) && (
+              <PolicyGatePanel policy={policy} />
+            )}
+            {!policyDemoOpen && activeMilestone && isTerminal(activeMilestone.status) && (
+              <p className="text-[13px] text-secondary">Terminal milestone — receipts and evidence only.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!bundle || busy}
+                onClick={() => setPolicyDemoOpen(true)}
+                className="rounded-lg border border-line px-3 py-2 text-[13px] disabled:opacity-40"
+              >
+                Simulated missing-proof example
               </button>
-            </div>
-          ) : (
-            <>
-              {(setupStep || busy) && (
-                <p role="status" className="text-[13px] text-amber">
-                  {setupStep ?? "Running Testnet flow…"}
-                  {runStartedAt.current && ` · ${Math.round((Date.now() - runStartedAt.current) / 1000)}s`}
-                </p>
-              )}
-              {phase === "done" && !setupStep && (
-                <p role="status" className="text-[13px] text-mint">
-                  Demo complete — {confirmedCount} Testnet receipts confirmed
-                  {liveMode ? "" : " (simulated rows labeled separately)"}.
-                </p>
-              )}
-              {policy && activeMilestone && !isTerminal(activeMilestone.status) && (
-                <PolicyGatePanel policy={policy} />
-              )}
-              {activeMilestone && isTerminal(activeMilestone.status) && (
-                <p className="text-[13px] text-secondary">Terminal milestone — receipts and evidence only.</p>
-              )}
-              <div className="flex flex-wrap gap-2">
+              {!policyDemoOpen && canFund(role, activeMilestone?.status ?? "created", writesDisabled) && (
                 <button
                   type="button"
-                  disabled={!bundle || busy}
-                  onClick={() => bundle && enterPolicyFailDemo()}
-                  className="rounded-lg border border-line px-3 py-2 text-[13px] disabled:opacity-40"
+                  className="rounded-lg border border-line px-3 py-2 text-[13px]"
+                  onClick={() => void runManualFund()}
                 >
-                  Simulated missing-proof example
+                  Fund milestone
                 </button>
-                {canFund(role, activeMilestone?.status ?? "created", busy) && (
-                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-[13px]" onClick={() => void runManualFund()}>
-                    Fund milestone
-                  </button>
-                )}
-                {canSubmitProof(role, activeMilestone?.status ?? "created", busy) && (
-                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-[13px]" onClick={() => void runManualProof()}>
-                    Submit sample proof hash
-                  </button>
-                )}
-                {canRelease(role, activeMilestone?.status ?? "created", policy, busy, disputedBlocking) && (
-                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-[13px]" onClick={() => void runManualRelease()}>
+              )}
+              {!policyDemoOpen && canSubmitProof(role, activeMilestone?.status ?? "created", writesDisabled) && (
+                <button
+                  type="button"
+                  className="rounded-lg border border-line px-3 py-2 text-[13px]"
+                  onClick={() => void runManualProof()}
+                >
+                  Submit sample proof hash
+                </button>
+              )}
+              {!policyDemoOpen &&
+                canRelease(role, activeMilestone?.status ?? "created", policy, writesDisabled, disputedBlocking) && (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-line px-3 py-2 text-[13px]"
+                    onClick={() => void runManualRelease()}
+                  >
                     Release (policy)
                   </button>
                 )}
-                {canDispute(role, activeMilestone?.status ?? "created", busy) && (
-                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-[13px]" onClick={() => void runManualDispute()}>
-                    Open dispute
-                  </button>
-                )}
-                {canResolve(role, activeMilestone?.status ?? "created", busy) && (
-                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-[13px]" onClick={() => void runManualResolve()}>
-                    Arbiter split
-                  </button>
-                )}
+              {!policyDemoOpen && canDispute(role, activeMilestone?.status ?? "created", writesDisabled) && (
                 <button
                   type="button"
-                  disabled={!bundle || busy}
-                  onClick={() => bundle && void runTimeoutRefund(bundle)}
-                  className="rounded-lg border border-line px-3 py-2 text-[13px] disabled:opacity-40"
+                  className="rounded-lg border border-line px-3 py-2 text-[13px]"
+                  onClick={() => void runManualDispute()}
                 >
-                  Show timeout refund once
+                  Open dispute
                 </button>
-              </div>
-            </>
-          )}
+              )}
+              {!policyDemoOpen && canResolve(role, activeMilestone?.status ?? "created", writesDisabled) && (
+                <button
+                  type="button"
+                  className="rounded-lg border border-line px-3 py-2 text-[13px]"
+                  onClick={() => void runManualResolve()}
+                >
+                  Arbiter split
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!bundle || busy}
+                onClick={() => bundle && void runTimeoutRefund(bundle)}
+                className="rounded-lg border border-line px-3 py-2 text-[13px] disabled:opacity-40"
+              >
+                Show timeout refund once
+              </button>
+            </div>
+          </div>
           {error && (
             <p role="alert" className="text-[13px] text-soft-red">
               {error}
@@ -647,6 +854,32 @@ export function DemoWorkspace({
           )}
         </section>
       </EscrowWorkspaceLayout>
+      {policyDemoOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="policy-demo-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+        >
+          <div className="max-w-md space-y-3 rounded-xl border border-line bg-graphite p-5 shadow-xl">
+            <h2 id="policy-demo-title" className="text-[15px] font-semibold text-soft-red">
+              Simulated missing-proof example (code 9)
+            </h2>
+            <p className="text-[13px] text-secondary">
+              Illustrative policy gate only — not a failed on-chain transaction. Live agreement state is unchanged;
+              sample proof input is not verified work quality.
+            </p>
+            <PolicyGatePanel policy={policyFailMissingProof()} />
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-lg border border-line px-4 font-semibold"
+              onClick={() => setPolicyDemoOpen(false)}
+            >
+              Back to live receipts
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

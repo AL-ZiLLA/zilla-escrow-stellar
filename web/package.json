@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:e2e:stress": "playwright test --workers=4 --repeat-each=3",
-    "test:unit": "tsx --test lib/audit/chain.test.ts lib/stellar/contract-read.test.ts"
+    "test:unit": "tsx --test lib/audit/chain.test.ts lib/stellar/contract-read.test.ts lib/demo/escrow-metrics.test.ts lib/demo/proof-link.test.ts lib/demo/run-coordinator.test.ts lib/demo/contract-head.test.ts lib/demo/async-read-guard.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",

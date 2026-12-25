@@ -61,8 +61,8 @@ export function createInitialDemoState(bundle: {
     agent: bundle.agent,
     arbiter: bundle.arbiter,
     milestones: [
-      { index: 0, amount: "10.0000000", status: "created", dueLedger: 500_000 },
-      { index: 1, amount: "5.0000000", status: "created", dueLedger: 510_000 },
+      { index: 0, amount: "10", status: "created", dueLedger: 500_000 },
+      { index: 1, amount: "5", status: "created", dueLedger: 510_000 },
     ],
     auditHead: "0".repeat(64),
   };
@@ -242,14 +242,26 @@ export async function recordDisputed(state: DemoState, index: number, txHash?: s
   });
 }
 
-export async function recordResolved(state: DemoState, index: number, txHash?: string): Promise<DemoState> {
-  const total = index === 0 ? 10n * STROOPS : 5n * STROOPS;
-  const providerAmt = (total * 6000n) / 10_000n;
+export async function recordResolved(
+  state: DemoState,
+  index: number,
+  txHash?: string,
+  providerBps = 6000,
+): Promise<DemoState> {
+  const total = milestoneAmountStroops(state, index);
+  const providerAmt = (total * BigInt(providerBps)) / 10_000n;
   const clientAmt = total - providerAmt;
-  const s = setMilestoneStatus(state, index, "resolved");
+  const milestones = state.agreement.milestones.map((m) =>
+    m.index === index ? { ...m, status: "resolved" as const, providerBps } : m,
+  );
+  const s: DemoState = {
+    ...state,
+    agreement: { ...state.agreement, milestones },
+    activeMilestone: index,
+  };
   return appendChainEvent(s, {
     action: "resolved",
-    detail: "Arbiter split 60/40",
+    detail: `Arbiter split ${providerBps / 100}/${(10_000 - providerBps) / 100}`,
     milestoneIndex: index,
     txHash,
     simulated: !txHash,

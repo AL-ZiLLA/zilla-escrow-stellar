@@ -28,11 +28,13 @@ export function agreementFinancials(agreement: AgreementView): {
   providerNum: number;
   clientNum: number;
   heldNum: number;
+  splitVerified: boolean;
 } {
   let funded = 0n;
   let provider = 0n;
   let client = 0n;
   let held = 0n;
+  let splitVerified = true;
 
   for (const m of agreement.milestones) {
     const amt = parseXlm(m.amount);
@@ -45,9 +47,13 @@ export function agreementFinancials(agreement: AgreementView): {
     } else if (m.status === "refunded") {
       client += amt;
     } else if (m.status === "resolved") {
-      const toProvider = (amt * 6000n) / 10_000n;
-      provider += toProvider;
-      client += amt - toProvider;
+      if (m.providerBps === undefined) {
+        splitVerified = false;
+      } else {
+        const toProvider = (amt * BigInt(m.providerBps)) / 10_000n;
+        provider += toProvider;
+        client += amt - toProvider;
+      }
     } else if (m.status === "funded" || m.status === "proof_submitted" || m.status === "disputed") {
       held += amt;
     }
@@ -67,6 +73,7 @@ export function agreementFinancials(agreement: AgreementView): {
     providerNum,
     clientNum,
     heldNum,
+    splitVerified,
   };
 }
 
