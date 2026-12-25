@@ -111,6 +111,15 @@ export function EscrowWorkspaceLayout({
         cue = "proof_orbit";
     }
   }
+  const awaitingId = agreement.id === "…";
+  // A released M1 must not leave its due ledger open during an M2 timeout.
+  const focusMilestone =
+    (closed
+      ? (resolved ?? agreement.milestones.find((m) => m.status === "refunded"))
+      : agreement.milestones.find(
+          (m) => !["released", "resolved", "refunded"].includes(m.status),
+        )
+    )?.index ?? 0;
   const amounts = [
     ["Total funded", fin.fundedNum],
     ["Paid to provider", known ? fin.providerNum : null],
@@ -126,12 +135,16 @@ export function EscrowWorkspaceLayout({
       </div>
       <header className="agreement-heading">
         <div>
-          <h1>Agreement #{agreement.id}</h1>
+          <h1>{awaitingId ? "New agreement" : "Agreement #" + agreement.id}</h1>
           {statusPill ?? (
             <span className={closed && !simulated ? "success" : "pending"}>
               {closed && !simulated && <i className="check" />}
               {simulated ? "Simulated · " : ""}
-              {settled}
+              {awaitingId
+                ? vaultMotion === "idle"
+                  ? "Ready"
+                  : "Preparing…"
+                : settled}
             </span>
           )}
         </div>
@@ -163,11 +176,11 @@ export function EscrowWorkspaceLayout({
       {!closed && children}
       <div className="settlement-grid">
         <MilestonesPanel
-          key={agreement.id + "-" + closed}
+          key={agreement.id + "-" + closed + "-" + focusMilestone}
           agreement={agreement}
           illustrative={illustrative}
           proofTxHash={proof === proofTxHash ? proof : undefined}
-          defaultExpanded={closed && resolved ? resolved.index : 0}
+          defaultExpanded={focusMilestone}
           splits={splits}
         />
         <TransactionReceiptsRail
