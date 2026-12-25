@@ -30,7 +30,11 @@ test("record fresh standard and timeout agreement ids", async ({ page }) => {
   out.standardPermalink = `${base}/escrow/${standard}`;
 
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
-  await page.getByText(/Refunded/i).first().waitFor({ timeout: 240_000 });
+  await page
+    .getByRole("status")
+    .filter({ hasText: /Refunded\.|returned to client/i })
+    .first()
+    .waitFor({ timeout: 240_000 });
   const timeout = (await page.getByTestId("agreement-id").textContent())?.trim() ?? "";
   out.timeoutAgreementId = timeout;
   out.timeoutPermalink = `${base}/escrow/${timeout}`;

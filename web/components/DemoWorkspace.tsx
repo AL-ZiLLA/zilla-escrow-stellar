@@ -155,23 +155,39 @@ export function DemoWorkspace({
     [backendMode],
   );
 
-  const refreshContractHead = useCallback(async (id: string, forRunId: number) => {
-    if (!CONTRACT_ID) return;
+  const refreshContractHead = useCallback(async (id: string, forRunId: number): Promise<number | null> => {
+    if (!CONTRACT_ID) return null;
     setContractHeadPending(true);
     try {
       const view = await fetchAgreementFromChain(CONTRACT_ID, id);
-      if (!runCoordinator.current.isCurrent(forRunId)) return;
+      if (!runCoordinator.current.isCurrent(forRunId)) return null;
       if (view?.auditHead) {
-        setContractHead({ head: view.auditHead, seq: view.eventSeq ?? 0 });
-      } else {
-        setContractHead(null);
+        const seq = view.eventSeq ?? 0;
+        setContractHead({ head: view.auditHead, seq });
+        return seq;
       }
+      setContractHead(null);
+      return null;
     } catch {
       if (runCoordinator.current.isCurrent(forRunId)) setContractHead(null);
+      return null;
     } finally {
       if (runCoordinator.current.isCurrent(forRunId)) setContractHeadPending(false);
     }
   }, []);
+
+  const catchUpContractHead = useCallback(
+    async (id: string, forRunId: number, minSeq: number) => {
+      const delaysMs = [0, 2_000, 4_000, 8_000, 12_000];
+      for (const wait of delaysMs) {
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        if (!runCoordinator.current.isCurrent(forRunId)) return;
+        const seq = await refreshContractHead(id, forRunId);
+        if (seq !== null && seq >= minSeq) return;
+      }
+    },
+    [refreshContractHead],
+  );
 
   const syncAgreementView = useCallback(async (s: DemoState, forRunId: number) => {
     if (!runCoordinator.current.isCurrent(forRunId)) return;
@@ -292,10 +308,12 @@ export function DemoWorkspace({
         maybeTriggerClose900(runId, created.agreementId, res.txHash, s);
       }
       await applyState(s, { milestone: 1, policy: null }, runId);
+      const confirmed = s.events.filter((e) => e.txHash && !e.simulated).length;
+      if (onLive) await catchUpContractHead(created.agreementId, runId, confirmed);
       setPhase("done");
       setSetupStep(null);
     },
-    [applyState, clearPolicyForContext, maybeTriggerClose900, scopeHex],
+    [applyState, catchUpContractHead, clearPolicyForContext, maybeTriggerClose900, scopeHex],
   );
 
   const runTimeoutRefund = useCallback(
@@ -396,6 +414,8 @@ export function DemoWorkspace({
         setLiveAnnouncement(`Refunded. ${fin.clientNum} XLM returned to client.`);
         maybeTriggerClose900(runId, created.agreementId, ref.txHash, s);
         await applyState(s, null, runId);
+        const confirmed = s.events.filter((e) => e.txHash && !e.simulated).length;
+        await catchUpContractHead(created.agreementId, runId, confirmed);
         setPhase("done");
         setSetupStep(null);
       } catch (e) {
@@ -405,7 +425,7 @@ export function DemoWorkspace({
         releaseDemoLock();
       }
     },
-    [applyState, beginRunRetire, maybeTriggerClose900, resolveBackend, scopeHex],
+    [applyState, beginRunRetire, catchUpContractHead, maybeTriggerClose900, resolveBackend, scopeHex],
   );
 
   const launch = useCallback(async () => {

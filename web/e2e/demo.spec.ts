@@ -138,9 +138,7 @@ test("timeout refund demo updates milestone after main flow", async ({ page }) =
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
   await expect(
-    page
-      .getByText(/Refunded\.|returned to client|Timeout refund|Refunded/i)
-      .first(),
+    page.getByRole("status").filter({ hasText: /Refunded\.|returned to client/i }),
   ).toBeVisible({ timeout: 360_000 });
 });
 
