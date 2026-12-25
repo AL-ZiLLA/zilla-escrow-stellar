@@ -812,6 +812,13 @@ body:has(.home-fold) .site-footer {
 .after-settlement {
   margin-block: 16px;
 }
+@media (min-width: 901px) {
+  .after-settlement {
+    border-top: 1px solid var(--line);
+    margin-top: 0;
+    padding-top: calc(5 * var(--w));
+  }
+}
 .settlement-grid {
   display: grid;
   grid-template-columns: 55.5fr 42.2fr;

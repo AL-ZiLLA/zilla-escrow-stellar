@@ -50,7 +50,7 @@ export function EscrowWorkspaceLayout({
 
   const resolved = agreement.milestones.find((m) => m.status === "resolved");
   const splits = new Map<number, number>();
-  const known = agreement.milestones.every((m) => {
+  const hasSplits = agreement.milestones.every((m) => {
     if (m.status !== "resolved") return true;
     const receipt = events.find(
       (e) =>
@@ -64,10 +64,12 @@ export function EscrowWorkspaceLayout({
     const bps =
       "providerBps" in m
         ? m.providerBps
-        : (illustrative && agreement.id === "11" && m.index === 1) ||
-            receipt?.detail === "Arbiter split 60/40"
-          ? 6000
-          : undefined;
+        : "splitVerified" in fin
+          ? undefined
+          : (illustrative && agreement.id === "11" && m.index === 1) ||
+              receipt?.detail === "Arbiter split 60/40"
+            ? 6000
+            : undefined;
     if (
       typeof bps !== "number" ||
       !Number.isInteger(bps) ||
@@ -78,6 +80,8 @@ export function EscrowWorkspaceLayout({
     splits.set(m.index, bps);
     return true;
   });
+  const known =
+    hasSplits && (!("splitVerified" in fin) || fin.splitVerified === true);
   const proof = events.find(
     (e) => e.action === "proof" && e.milestoneIndex === 0 && !e.simulated,
   )?.txHash;

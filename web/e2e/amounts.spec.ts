@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import { test } from "@playwright/test";
 import assert from "node:assert/strict";
-import { allocation, formatXlm } from "./amounts";
+import { allocation, formatXlm } from "../components/workspace/amounts";
 
 test("whole XLM retains integer zeros", () => {
   for (const [raw, expected] of [

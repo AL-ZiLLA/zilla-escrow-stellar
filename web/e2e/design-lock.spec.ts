@@ -24,7 +24,7 @@ for (const [width, height] of [
     }
     await page.getByRole("link", { name: /Inspect agreement/ }).click();
     await expect(
-      page.getByRole("heading", { name: "Agreement #11" }),
+      page.getByRole("heading", { name: "Agreement #11", level: 1 }),
     ).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     expect(
