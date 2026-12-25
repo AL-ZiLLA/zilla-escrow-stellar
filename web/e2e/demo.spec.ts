@@ -67,9 +67,7 @@ test("escrow read-only reflects demo session", async ({ page, request }) => {
   await page.goto(`/escrow/${agreementId}`);
   await expect(page.getByRole("heading", { name: new RegExp(`Agreement #${agreementId}`) })).toBeVisible();
   await expect(page.getByText(/Released/i).first()).toBeVisible();
-  const simulated = page.getByText(/Simulated demo — not on-chain/i).first();
-  const live = page.getByText(/Transaction receipts/i);
-  await expect(simulated.or(live)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Transaction receipts/i })).toBeVisible();
 });
 
 test("health endpoint reports testnet", async ({ request }) => {
