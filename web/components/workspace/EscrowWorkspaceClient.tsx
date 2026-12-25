@@ -10,6 +10,7 @@ export function EscrowWorkspaceClient({
   summaryOnly,
   confirmedOnChainCount,
   contractHeadLabel,
+  proofTxHash,
   actions,
 }: {
   agreement: AgreementView;
@@ -18,6 +19,7 @@ export function EscrowWorkspaceClient({
   summaryOnly?: boolean;
   confirmedOnChainCount?: number;
   contractHeadLabel?: string;
+  proofTxHash?: string;
   actions?: React.ReactNode;
 }) {
   const settled = agreement.milestones.every((m) =>
@@ -34,7 +36,9 @@ export function EscrowWorkspaceClient({
       summaryOnly={summaryOnly}
       confirmedOnChainCount={confirmedOnChainCount}
       contractHeadLabel={contractHeadLabel}
-      proofTxHash={events.find((e) => e.action === "proof" && e.milestoneIndex === 0)?.txHash}
+      proofTxHash={
+        proofTxHash ?? events.find((e) => e.action === "proof" && e.milestoneIndex === 0)?.txHash
+      }
       actions={actions}
     />
   );

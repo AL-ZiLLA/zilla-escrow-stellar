@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import type { AuditEvent } from "@/lib/stellar/backend";
-import { truncateHash } from "@/lib/stellar/explorer";
-import { TxLink } from "@/components/TxLink";
+import { truncateHash, txUrl, contractUrl } from "@/lib/stellar/explorer";
+import { CONTRACT_ID } from "@/lib/design/tokens";
 
 const ACTION_LABELS: Record<string, string> = {
   resolved: "Dispute resolved",
@@ -22,12 +22,26 @@ function rowLabel(e: AuditEvent): string {
   return ACTION_LABELS[e.action] ?? e.action;
 }
 
+function ExplorerArrow({ hash }: { hash: string }) {
+  return (
+    <a
+      href={txUrl(hash)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-mint hover:text-white"
+      aria-label="View on Stellar Expert"
+    >
+      ↗
+    </a>
+  );
+}
+
 function CopyHash({ hash }: { hash: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className="ml-1 min-h-9 rounded border border-line px-2 text-[11px] text-secondary hover:text-white"
+      className="sr-only focus:not-sr-only focus:ml-1 focus:rounded focus:border focus:border-line focus:px-1 focus:text-[11px]"
       aria-label={`Copy full transaction hash ${hash}`}
       onClick={() => {
         void navigator.clipboard.writeText(hash);
@@ -44,58 +58,78 @@ export function TransactionReceiptsRail({
   events,
   confirmedCount,
   summaryOnly,
-  headerExtra,
+  agreementSettled,
+  onChainHead,
+  onChainEventCount,
 }: {
   events: AuditEvent[];
   confirmedCount?: number;
   summaryOnly?: boolean;
-  headerExtra?: string;
+  agreementSettled?: boolean;
+  onChainHead?: string;
+  onChainEventCount?: number;
 }) {
   const live = events.filter((e) => e.txHash && !e.simulated);
   const count = confirmedCount ?? live.length;
   const badge = summaryOnly ? `${count} committed · summary only` : `${count} confirmed`;
 
+  const emptySettled = events.length === 0 && agreementSettled;
+
   return (
-    <section className="min-w-0 rounded-2xl border border-line bg-graphite/80" aria-label="Transaction receipts">
-      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+    <section className="min-w-0" aria-label="Transaction receipts" id="receipts">
+      <header className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="font-display text-[26px] font-extrabold text-white max-md:text-[20px]">Transaction receipts</h2>
-        <span className="inline-flex items-center gap-1 rounded-full border border-mint/40 bg-mint/10 px-2 py-0.5 text-[12px] font-semibold text-mint">
-          ✓ {badge}
+        <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-mint">
+          <span aria-hidden>✓</span> {badge}
         </span>
-        {headerExtra && <span className="text-[12px] text-secondary">{headerExtra}</span>}
       </header>
-      <ol className="relative m-0 list-none border-l border-line/70 pl-6 pr-4 py-2">
-        {events.length === 0 ? (
-          <li className="py-6 text-[14px] text-secondary">Confirmed Testnet receipts appear here as the run progresses.</li>
+      <div className="relative pl-8">
+        <div className="absolute bottom-2 left-[11px] top-2 w-px bg-mint/45" aria-hidden />
+        {emptySettled ? (
+          <div className="py-4 text-[14px] text-secondary">
+            <p className="font-semibold text-white">
+              {onChainEventCount ?? count} events confirmed on-chain
+            </p>
+            {onChainHead && (
+              <p className="mt-2 break-all font-mono text-[11px] text-secondary">{onChainHead}</p>
+            )}
+            <p className="mt-3">
+              <a href={contractUrl(CONTRACT_ID)} className="text-mint underline" target="_blank" rel="noreferrer">
+                View contract on Stellar Expert ↗
+              </a>
+            </p>
+          </div>
+        ) : events.length === 0 ? (
+          <p className="py-4 text-[14px] text-secondary">Confirmed Testnet receipts appear here as the run progresses.</p>
         ) : (
-          events.map((e) => (
-            <li key={e.id} className="relative border-b border-line/50 py-3 last:border-0">
-              <span className="absolute -left-[1.65rem] top-4 flex h-5 w-5 items-center justify-center rounded-full bg-mint/20 text-[10px] text-mint">
-                ✓
-              </span>
-              <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-                <div className="min-w-0">
+          <ol className="m-0 list-none space-y-0 p-0">
+            {events.map((e) => (
+              <li key={e.id} className="relative border-b border-line/40 py-3 last:border-0">
+                <span
+                  className="absolute -left-[1.35rem] top-[1.1rem] flex h-4 w-4 items-center justify-center rounded-full bg-ink text-[9px] text-mint ring-1 ring-mint/50"
+                  aria-hidden
+                >
+                  ✓
+                </span>
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <p className="text-[15px] font-semibold text-white">{rowLabel(e)}</p>
-                  {e.detail && <p className="text-[12px] text-secondary">{e.detail}</p>}
-                </div>
-                <span className="flex min-w-0 flex-wrap items-center gap-1 font-mono text-[13px] text-secondary">
-                  {e.txHash ? (
-                    <>
+                  {e.txHash && !e.simulated ? (
+                    <span className="flex min-w-0 items-center gap-1 font-mono text-[12px] text-secondary">
                       <span className="truncate" title={e.txHash}>
                         {truncateHash(e.txHash, 6, 6)}
                       </span>
-                      <TxLink hash={e.txHash} simulated={!!e.simulated} />
+                      <ExplorerArrow hash={e.txHash} />
                       <CopyHash hash={e.txHash} />
-                    </>
-                  ) : (
-                    <TxLink hash="" simulated />
-                  )}
-                </span>
-              </div>
-            </li>
-          ))
+                    </span>
+                  ) : e.simulated ? (
+                    <span className="text-[12px] text-amber">Simulated demo — not on-chain</span>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
-      </ol>
+      </div>
     </section>
   );
 }

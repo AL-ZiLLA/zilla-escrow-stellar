@@ -1,6 +1,6 @@
 import { contractUrl, txUrl } from "@/lib/stellar/explorer";
 import testnet from "@/lib/deployments/testnet.json";
-import { AGREEMENT_11_VERIFIED_TX } from "@/lib/demo/curated-agreements";
+import { AGREEMENT_11_CHAIN_EVENTS } from "@/lib/demo/curated-agreements";
 import { CONTRACT_ID } from "@/lib/design/tokens";
 
 type DeploymentRecord = {
@@ -19,7 +19,7 @@ function resolveContractId(deployment: DeploymentRecord): string {
 export default function VerifyPage() {
   const deployment = testnet as DeploymentRecord;
   const contractId = resolveContractId(deployment);
-  const curated = Object.values(AGREEMENT_11_VERIFIED_TX);
+  const curated = AGREEMENT_11_CHAIN_EVENTS.map((e) => e.txHash);
   const demoHashes = (deployment.demoTxHashes ?? []).length > 0 ? deployment.demoTxHashes! : curated;
 
   return (

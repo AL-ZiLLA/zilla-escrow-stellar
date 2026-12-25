@@ -11,7 +11,9 @@ export function ZillaLogo({ href = "/" }: { href?: string }) {
           />
         </svg>
       </span>
-      <span className="font-display text-[18px] font-extrabold tracking-tight text-white">Zilla Escrow</span>
+      <span className="font-display whitespace-nowrap text-[17px] font-extrabold tracking-tight text-white sm:text-[18px]">
+        Zilla Escrow
+      </span>
     </Link>
   );
 }

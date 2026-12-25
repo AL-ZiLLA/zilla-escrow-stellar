@@ -59,7 +59,7 @@ export default function RootLayout({
         className={`${inter.variable} ${interTight.variable} ${plexMono.variable} min-h-screen bg-ink font-sans text-primary antialiased`}
       >
         <SiteHeader backendMode={backend} />
-        <main className="mx-auto w-full max-w-[1672px] px-[2.8%] py-6 md:py-8 min-w-0">{children}</main>
+        <main className="mx-auto w-full max-w-[1672px] px-[2.8%] py-3 md:py-4 min-w-0">{children}</main>
         <footer className="border-t border-line px-4 py-4 text-[13px] text-secondary">
           <div className="mx-auto flex max-w-[1672px] flex-wrap items-center justify-between gap-2 min-w-0">
             <span>Stellar Testnet · No real funds</span>

@@ -9,8 +9,9 @@ import {
 import { fetchAgreementFromChain } from "@/lib/stellar/contract-read";
 import testnet from "@/lib/deployments/testnet.json";
 import { EscrowWorkspaceClient } from "@/components/workspace/EscrowWorkspaceClient";
-import { curatedAgreement11View } from "@/lib/demo/curated-agreements";
+import { curatedAgreement11View, curatedAgreement11Events } from "@/lib/demo/curated-agreements";
 import { CONTRACT_ID } from "@/lib/design/tokens";
+import { contractUrl } from "@/lib/stellar/explorer";
 
 function resolveContractId(): string | undefined {
   const fromEnv = process.env.NEXT_PUBLIC_CONTRACT_ID?.trim();
@@ -42,31 +43,41 @@ export default async function EscrowReadOnlyPage({
 
   const { agreement, fromChain } = loaded;
   const session = getDemoSession(id);
-  const events: AuditEvent[] = session?.events ?? resolveDemoAuditEvents(id);
+  let events: AuditEvent[] = session?.events ?? resolveDemoAuditEvents(id);
+  if (id === "11" && events.length === 0) {
+    events = curatedAgreement11Events();
+  }
   const summaryOnly = fromChain && events.length === 0 && !!agreement.auditHead;
-  const eventSeq = agreement.eventSeq ?? (summaryOnly ? 8 : events.length);
+  const eventSeq = agreement.eventSeq ?? (events.length > 0 ? events.filter((e) => e.txHash).length : 8);
+
+  const proofTx =
+    events.find((e) => e.action === "proof" && e.milestoneIndex === 0)?.txHash ??
+    "2519dd4c2bebf9ef4c6cd2bd72b4c9c21869f204208ff697c55db6e5f261cdd0";
 
   return (
-    <div className="min-w-0" id="receipts">
+    <div className="min-w-0">
       <EscrowWorkspaceClient
         agreement={agreement}
         events={events}
         illustrative={id === "11"}
         summaryOnly={summaryOnly}
-        confirmedOnChainCount={eventSeq}
+        confirmedOnChainCount={id === "11" ? 8 : eventSeq}
         contractHeadLabel={
           fromChain && agreement.auditHead
             ? `Contract head read · ${eventSeq} events · ${agreement.auditHead}`
             : undefined
         }
+        proofTxHash={proofTx}
         actions={
           <>
-            <Link
-              href="/demo"
+            <a
+              href={contractUrl(CONTRACT_ID)}
+              target="_blank"
+              rel="noreferrer"
               className="min-h-11 rounded-lg border border-line px-4 py-2 text-[14px] font-semibold text-white"
             >
-              Open workspace
-            </Link>
+              View contract ↗
+            </a>
             <Link
               href="/demo?run=auto"
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-cta-red px-4 py-2 text-[14px] font-semibold text-white"

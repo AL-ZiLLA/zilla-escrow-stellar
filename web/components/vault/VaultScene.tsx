@@ -1,8 +1,8 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- static SVG fallback when WebGL unavailable */
 
 import { useEffect, useRef, useState } from "react";
 import type * as THREE_NS from "three";
+import { VaultCraft } from "./VaultCraft";
 
 export type VaultPose = "exploded" | "running" | "settled";
 export type VaultMotionCue =
@@ -19,15 +19,18 @@ export function VaultScene({
   compact = false,
   className = "",
   onReady,
+  stage = "obsidian",
 }: {
   pose: VaultPose;
   motionCue?: VaultMotionCue;
   compact?: boolean;
   className?: string;
   onReady?: () => void;
+  /** obsidian = no card; graphite = blend into workspace panel */
+  stage?: "obsidian" | "graphite";
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const [webglOk, setWebglOk] = useState(true);
+  const [webglLayer, setWebglLayer] = useState(false);
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,7 +43,6 @@ export function VaultScene({
     let disposed = false;
     let renderer: THREE_NS.WebGLRenderer | null = null;
     let frame = 0;
-
     let cleanup: (() => void) | undefined;
 
     void (async () => {
@@ -48,121 +50,137 @@ export function VaultScene({
       try {
         THREE = await import("three");
       } catch {
-        setWebglOk(false);
+        return;
+      }
+
+      try {
+        renderer = new THREE.WebGLRenderer({
+          alpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true,
+          powerPreference: "high-performance",
+        });
+        const gl = renderer.getContext();
+        if (!gl || gl.isContextLost()) {
+          renderer.dispose();
+          return;
+        }
+      } catch {
         return;
       }
 
       const w = mount.clientWidth || 400;
       const h = mount.clientHeight || 400;
       const scene = new THREE.Scene();
-      const camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.1, 2000);
-      camera.position.set(320, 420, 800);
-      camera.lookAt(80, 40, 0);
 
-      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+      const envScene = new THREE.Scene();
+      const envLight1 = new THREE.DirectionalLight(0xffffff, 1.5);
+      envLight1.position.set(1, 1, 1);
+      envScene.add(envLight1);
+      const envLight2 = new THREE.DirectionalLight(0xff8076, 0.4);
+      envLight2.position.set(-1, 0.5, 0.5);
+      envScene.add(envLight2);
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        pmrem.dispose();
+      } catch {
+        /* environment optional */
+      }
+
+      const camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.1, 2000);
+      camera.position.set(280, 380, 800);
+      camera.lookAt(60, 20, 0);
+
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
       renderer.setClearColor(0x000000, 0);
       mount.appendChild(renderer.domElement);
-
-      const ambient = new THREE.AmbientLight(0xffffff, 0.35);
-      scene.add(ambient);
-      const key = new THREE.DirectionalLight(0xffffff, 1.1);
-      key.position.set(-200, 400, 300);
-      scene.add(key);
-      const rim = new THREE.DirectionalLight(0xff8076, 0.45);
-      rim.position.set(300, 100, 200);
-      scene.add(rim);
+      setWebglLayer(true);
 
       const group = new THREE.Group();
       group.rotation.y = -0.55;
       scene.add(group);
 
+      const lidTex = brushedLidTexture(THREE);
+      const rounded = roundedSquareShape(THREE, 70, 6);
+      const extrude = { depth: 16, bevelEnabled: true, bevelThickness: 2, bevelSize: 2, bevelSegments: 2 };
+      const lidGeo = new THREE.ExtrudeGeometry(rounded, extrude);
+
       const lid = new THREE.Mesh(
-        new THREE.BoxGeometry(140, 18, 140),
-        new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.85, roughness: 0.35 }),
+        lidGeo,
+        new THREE.MeshStandardMaterial({
+          map: lidTex,
+          metalness: 0.72,
+          roughness: 0.28,
+          color: 0xd8dbe0,
+        }),
       );
+      lid.rotation.x = -Math.PI / 2;
       lid.position.y = 92;
       group.add(lid);
 
       const glass = new THREE.Mesh(
-        new THREE.BoxGeometry(116, 56, 116),
+        new THREE.ExtrudeGeometry(roundedSquareShape(THREE, 56, 4), { depth: 48, bevelEnabled: true, bevelThickness: 1, bevelSize: 1, bevelSegments: 1 }),
         new THREE.MeshPhysicalMaterial({
           color: 0xff392d,
-          metalness: 0.1,
-          roughness: 0.15,
-          transmission: 0.55,
-          thickness: 8,
+          metalness: 0.15,
+          roughness: 0.2,
+          transmission: 0.35,
+          thickness: 6,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.88,
+          envMapIntensity: 1.2,
         }),
       );
+      glass.rotation.x = -Math.PI / 2;
       glass.position.y = 42;
       group.add(glass);
 
       const core = new THREE.Mesh(
-        new THREE.BoxGeometry(48, 24, 48),
-        new THREE.MeshStandardMaterial({ color: 0xff392d, emissive: 0xff392d, emissiveIntensity: 0.65 }),
+        new THREE.BoxGeometry(44, 8, 44),
+        new THREE.MeshStandardMaterial({ color: 0xff392d, emissive: 0xff392d, emissiveIntensity: 0.7 }),
       );
       core.position.y = 42;
       group.add(core);
 
       const base = new THREE.Mesh(
-        new THREE.BoxGeometry(150, 22, 150),
-        new THREE.MeshStandardMaterial({ color: 0x101114, metalness: 0.7, roughness: 0.5 }),
+        new THREE.ExtrudeGeometry(roundedSquareShape(THREE, 74, 6), { depth: 20, bevelEnabled: true, bevelThickness: 2, bevelSize: 2, bevelSegments: 2 }),
+        new THREE.MeshStandardMaterial({ map: lidTex, metalness: 0.65, roughness: 0.35, color: 0x8a9099 }),
       );
+      base.rotation.x = -Math.PI / 2;
       base.position.y = -18;
       group.add(base);
 
-      const orbitMat = new THREE.LineBasicMaterial({ color: 0xc3c5ca, transparent: true, opacity: 0.55 });
-      const orbitPoints = new THREE.EllipseCurve(0, 0, 120, 72, 0, Math.PI * 2)
-        .getPoints(64)
-        .map((p) => new THREE.Vector3(p.x, -50, p.y));
-      const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
-      const orbit = new THREE.LineLoop(orbitGeo, orbitMat);
-      group.add(orbit);
-
       let closeStart = 0;
-      const introStart = performance.now();
       let pulseT = 0;
 
-      const targetOffsets = () => {
+      const targets = () => {
         if (pose === "exploded" && motionCue !== "close_900") return { lid: 92, glass: 42 };
-        if (pose === "settled" || motionCue === "close_900") return { lid: 38, glass: 20 };
-        return { lid: 70, glass: 30 };
+        if (pose === "settled" || compact || motionCue === "close_900") return { lid: 38, glass: 22 };
+        return { lid: 68, glass: 32 };
       };
 
       const animate = (now: number) => {
         if (disposed) return;
         frame = requestAnimationFrame(animate);
-        const targets = targetOffsets();
+        const t = targets();
 
         if (motionCue === "close_900" && closeStart === 0) closeStart = now;
         if (motionCue === "close_900" && closeStart > 0) {
-          const t = Math.min(1, (now - closeStart) / 900);
-          const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-          lid.position.y = 92 + (targets.lid - 92) * ease;
-          glass.position.y = 42 + (targets.glass - 42) * ease;
-          orbitMat.opacity = 0.55 * (1 - ease);
-        } else if (reducedMotion || pose === "settled") {
-          lid.position.y = targets.lid;
-          glass.position.y = targets.glass;
-        } else if (pose === "exploded") {
-          const intro = Math.min(1, (now - introStart) / 600);
-          lid.position.y = 92;
-          glass.position.y = 42;
-          group.rotation.y = -0.55 + Math.sin(now * 0.0004) * 0.02 * intro;
+          const p = Math.min(1, (now - closeStart) / 900);
+          const ease = 1 - Math.pow(1 - p, 3);
+          lid.position.y = 92 + (t.lid - 92) * ease;
+          glass.position.y = 42 + (t.glass - 42) * ease;
         } else {
-          lid.position.y += (targets.lid - lid.position.y) * 0.08;
-          glass.position.y += (targets.glass - glass.position.y) * 0.08;
+          lid.position.y += (t.lid - lid.position.y) * 0.12;
+          glass.position.y += (t.glass - glass.position.y) * 0.12;
         }
 
         if (motionCue === "fund_pulse") {
-          pulseT += 0.05;
-          const em = 0.45 + Math.sin(pulseT) * 0.35;
-          (core.material as THREE_NS.MeshStandardMaterial).emissiveIntensity = em;
-        } else if (pose === "settled") {
-          (core.material as THREE_NS.MeshStandardMaterial).emissiveIntensity = 0.35;
+          pulseT += 0.06;
+          (core.material as THREE_NS.MeshStandardMaterial).emissiveIntensity = 0.4 + Math.sin(pulseT) * 0.35;
         }
 
         renderer!.render(scene, camera);
@@ -189,6 +207,7 @@ export function VaultScene({
         window.removeEventListener("resize", onResize);
         renderer?.dispose();
         mount.innerHTML = "";
+        setWebglLayer(false);
       };
     })();
 
@@ -198,36 +217,68 @@ export function VaultScene({
     };
   }, [compact, motionCue, onReady, pose, reducedMotion]);
 
-  const poster = pose === "settled" || compact ? "settled" : "open";
-
   return (
-    <div className={`relative ${className}`} aria-hidden={webglOk}>
-      {!webglOk && (
-        <img
-          src={poster === "settled" ? "/vault-settled.svg" : "/vault-open.svg"}
-          alt=""
-          className="h-full w-full object-contain"
-        />
-      )}
-      {webglOk && !reducedMotion && (
-        <div ref={mountRef} className="h-full w-full min-h-[200px]" data-testid="vault-canvas" />
-      )}
-      {(reducedMotion || !webglOk) && (
+    <div
+      className={`relative ${stage === "obsidian" ? "bg-transparent" : "bg-transparent"} ${className}`}
+      data-testid="vault-scene"
+    >
+      <VaultCraft pose={pose} motionCue={motionCue} compact={compact} className="relative z-[1]" />
+      {!reducedMotion && (
         <div
-          className="flex h-full min-h-[200px] items-center justify-center"
-          data-testid="vault-static-fallback"
-        >
-          <div
-            className={`relative h-40 w-40 rounded-lg border border-line/60 bg-graphite ${
-              poster === "settled" ? "shadow-[0_0_24px_rgba(255,57,45,0.35)]" : "shadow-[0_0_40px_rgba(255,57,45,0.2)]"
-            }`}
-          >
-            <div className="absolute inset-x-4 top-3 h-3 rounded-sm bg-gradient-to-b from-[#2a2d35] to-[#101114]" />
-            <div className="absolute inset-x-6 top-10 h-16 rounded bg-vermilion/30 ring-1 ring-vermilion/50" />
-            <div className="absolute inset-x-3 bottom-3 h-4 rounded-sm bg-[#1a1c22]" />
-          </div>
-        </div>
+          ref={mountRef}
+          className={`pointer-events-none absolute inset-0 z-[2] ${webglLayer ? "opacity-95" : "opacity-0"}`}
+          data-testid="vault-canvas"
+          aria-hidden
+        />
       )}
     </div>
   );
+}
+
+function roundedSquareShape(THREE: typeof THREE_NS, half: number, r: number) {
+  const s = new THREE.Shape();
+  const k = half - r;
+  s.moveTo(-k, -half);
+  s.lineTo(k, -half);
+  s.quadraticCurveTo(half, -half, half, -k);
+  s.lineTo(half, k);
+  s.quadraticCurveTo(half, half, k, half);
+  s.lineTo(-k, half);
+  s.quadraticCurveTo(-half, half, -half, k);
+  s.lineTo(-half, -k);
+  s.quadraticCurveTo(-half, -half, -k, -half);
+  return s;
+}
+
+function brushedLidTexture(THREE: typeof THREE_NS) {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const grd = ctx.createLinearGradient(0, 0, size, size);
+  grd.addColorStop(0, "#3d424d");
+  grd.addColorStop(0.5, "#1a1d24");
+  grd.addColorStop(1, "#2e333d");
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, size, size);
+  for (let i = -size; i < size * 2; i += 3) {
+    ctx.strokeStyle = `rgba(255,255,255,${0.03 + Math.random() * 0.04})`;
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#FAFAFA";
+  ctx.beginPath();
+  ctx.moveTo(88, 118);
+  ctx.lineTo(128, 88);
+  ctx.lineTo(168, 118);
+  ctx.lineTo(152, 132);
+  ctx.lineTo(104, 132);
+  ctx.closePath();
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
 }

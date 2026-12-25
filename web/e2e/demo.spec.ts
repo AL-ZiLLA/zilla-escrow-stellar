@@ -7,6 +7,19 @@ test("landing loads with testnet label", async ({ page }) => {
   await expect(page.locator("header")).toContainText(/Stellar Testnet/i);
   await expect(page.getByRole("link", { name: /Run Testnet demo/i })).toBeVisible();
   await expect(page.getByText(/AI delivers/i)).toBeVisible();
+  const vault = page.getByTestId("vault-craft");
+  await expect(vault).toBeVisible();
+  const box = await vault.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThan(80);
+  const receipt = page.getByText(/Agreement #11/);
+  await expect(receipt).toBeVisible();
+});
+
+test("escrow 11 shows eight verified receipts", async ({ page }) => {
+  await page.goto("/escrow/11");
+  await expect(page.getByText(/8 confirmed/i)).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /Dispute resolved/ })).toBeVisible();
+  await expect(page.getByText(/7dc5c0/i)).toBeVisible();
 });
 
 test("default demo completes with confirmed receipts", async ({ page }) => {
@@ -92,7 +105,7 @@ test("verify page shows live testnet deployment metadata", async ({ page }) => {
 
 test("escrow read-only shows on-chain milestone statuses for agreement 1", async ({ page }) => {
   await page.goto("/escrow/1");
-  await expect(page.getByText(/Contract head read/i)).toBeVisible();
+  await expect(page.getByText(/Contract head read/i).first()).toBeVisible();
   await expect(page.getByText(/Released/i).first()).toBeVisible();
   await expect(page.getByText(/Resolved/i).first()).toBeVisible();
 });
