@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -6,7 +6,7 @@ import path from "node:path";
 test.describe.configure({ mode: "serial" });
 
 test("record fresh standard and timeout agreement ids", async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(540_000);
   const out: {
     standardAgreementId: string;
     standardPermalink: string;
@@ -30,7 +30,9 @@ test("record fresh standard and timeout agreement ids", async ({ page }) => {
   out.standardPermalink = `${base}/escrow/${standard}`;
 
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
-  await page.getByText(/Refunded/i).first().waitFor({ timeout: 240_000 });
+  await expect(page.locator('div[aria-live="polite"]').filter({ hasText: /^Refunded\./ })).toHaveText(
+    "Refunded. 5 XLM returned to client.", { timeout: 360_000 },
+  );
   const timeout = (await page.getByTestId("agreement-id").textContent())?.trim() ?? "";
   out.timeoutAgreementId = timeout;
   out.timeoutPermalink = `${base}/escrow/${timeout}`;

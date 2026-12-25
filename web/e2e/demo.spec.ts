@@ -43,9 +43,32 @@ test("simulated missing-proof example disables release", async ({ page }) => {
   await page.goto("/demo");
   await page.getByRole("button", { name: /Run Testnet demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
+  const agreementBefore = await page.getByTestId("agreement-id").textContent();
   await page.getByRole("button", { name: /Simulated missing-proof example/i }).click();
-  await expect(page.getByText(/Simulated missing-proof example/i)).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("button", { name: /Release \(policy\)/i })).toHaveCount(0);
+  await page.getByRole("button", { name: /Back to live receipts/i }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByTestId("agreement-id")).toHaveText(agreementBefore ?? "");
+});
+
+const AGREEMENT_11_PROOF = "2519dd4c2bebf9ef4c6cd2bd72b4c9c21869f204208ff697c55db6e5f261cdd0";
+
+for (const id of ["61", "62", "63"]) {
+  test(`escrow ${id} never links Agreement #11 proof tx`, async ({ page }) => {
+    await page.goto(`/escrow/${id}`);
+    await expect(page.getByRole("heading", { name: new RegExp(`Agreement #${id}`) })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.locator(`a[href*="${AGREEMENT_11_PROOF}"]`)).toHaveCount(0);
+  });
+}
+
+test("escrow 11 retains curated proof link", async ({ page }) => {
+  await page.goto("/escrow/11");
+  const proofLinks = page.locator(`a[href*="${AGREEMENT_11_PROOF.slice(0, 8)}"]`);
+  await expect(proofLinks.first()).toBeVisible();
+  await expect(proofLinks).not.toHaveCount(0);
 });
 
 test("escrow read-only reflects demo session", async ({ page, request }) => {
@@ -114,11 +137,10 @@ test("timeout refund demo updates milestone after main flow", async ({ page }) =
   await page.getByRole("button", { name: /Run Testnet demo/i }).click();
   await expect(page.getByText(/Demo complete/i)).toBeVisible({ timeout: 150_000 });
   await page.getByRole("button", { name: /Show timeout refund once/i }).click();
-  await expect(
-    page
-      .getByText(/Refunded\.|returned to client|Timeout refund|Refunded/i)
-      .first(),
-  ).toBeVisible({ timeout: 360_000 });
+  await expect(page.locator('div[aria-live="polite"]').filter({ hasText: /^Refunded\./ })).toHaveText("Refunded. 5 XLM returned to client.", {
+    timeout: 360_000,
+  });
+  await expect(page.getByTestId("timeout-ledger-watch")).toContainText(/Refund at \d+/);
 });
 
 test.describe("mobile layout", () => {
